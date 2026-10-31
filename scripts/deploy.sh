@@ -7,7 +7,7 @@ CT=100; DEST=/opt/faille; TGZ=/tmp/faille-deploy.tgz
 if [ -n "$(git status --porcelain)" ]; then echo "⚠ modifications non commitées (déployées quand même)"; fi
 # Fichiers suivis + modifiés, hors config/ (bind-mount édité en place sur le serveur).
 # config/ va dans config.defaults/ : copié seulement si absent sur le serveur (cp -n), jamais écrasé.
-STAGE=$(mktemp -d); git ls-files -co --exclude-standard | grep -v '^config/' | tar cf - -T - | tar xf - -C "$STAGE"
+STAGE=$(mktemp -d); chmod 755 "$STAGE"; git ls-files -co --exclude-standard | grep -v '^config/' | tar cf - -T - | tar xf - -C "$STAGE"
 mkdir -p "$STAGE/config.defaults" && cp config/*.json "$STAGE/config.defaults/"
 tar czf "$TGZ" -C "$STAGE" . && rm -rf "$STAGE"
 pct push $CT "$TGZ" "$TGZ"
