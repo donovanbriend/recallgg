@@ -1,0 +1,41 @@
+{
+  "_comment": "Chaînes par défaut par ligue (slug lolesports). Utilisées tant qu'aucun live récent de la ligue n'a été observé. provider: twitch | youtube (@handle ou id vidéo) | kick",
+  "_default": [
+    { "provider": "twitch", "channel": "otplol_", "locale": "fr-FR", "label": "OTP LoL" },
+    { "provider": "twitch", "channel": "riotgames", "locale": "en-US", "label": "Riot Games" },
+    { "provider": "youtube", "channel": "@lolesports", "locale": "en-US", "label": "LoL Esports" }
+  ],
+  "worlds": [
+    { "provider": "twitch", "channel": "otplol_", "locale": "fr-FR", "label": "OTP LoL" },
+    { "provider": "twitch", "channel": "riotgames", "locale": "en-US", "label": "Riot Games" },
+    { "provider": "youtube", "channel": "@lolesports", "locale": "en-US", "label": "LoL Esports" }
+  ],
+  "msi": [
+    { "provider": "twitch", "channel": "otplol_", "locale": "fr-FR", "label": "OTP LoL" },
+    { "provider": "twitch", "channel": "riotgames", "locale": "en-US", "label": "Riot Games" },
+    { "provider": "youtube", "channel": "@lolesports", "locale": "en-US", "label": "LoL Esports" }
+  ],
+  "lec": [
+    { "provider": "twitch", "channel": "otplol_", "locale": "fr-FR", "label": "OTP LoL" },
+    { "provider": "twitch", "channel": "lec", "locale": "en-US", "label": "LEC" },
+    { "provider": "youtube", "channel": "@LEC", "locale": "en-US", "label": "LEC" }
+  ],
+  "lfl": [
+    { "provider": "twitch", "channel": "otplol_", "locale": "fr-FR", "label": "OTP LoL" }
+  ],
+  "emea_masters": [
+    { "provider": "twitch", "channel": "otplol_", "locale": "fr-FR", "label": "OTP LoL" },
+    { "provider": "twitch", "channel": "emeamasters", "locale": "en-US", "label": "EMEA Masters" }
+  ],
+  "lck": [
+    { "provider": "twitch", "channel": "lck", "locale": "en-US", "label": "LCK" },
+    { "provider": "youtube", "channel": "@LCK", "locale": "en-US", "label": "LCK" }
+  ],
+  "lpl": [
+    { "provider": "twitch", "channel": "lpl", "locale": "en-US", "label": "LPL" }
+  ],
+  "lcs": [
+    { "provider": "twitch", "channel": "lcs", "locale": "en-US", "label": "LCS" },
+    { "provider": "youtube", "channel": "@LCS", "locale": "en-US", "label": "LCS" }
+  ]
+}

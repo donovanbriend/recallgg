@@ -7,6 +7,13 @@ services:
       - "3005:3005"
     environment:
       TZ: Europe/Paris
+      ALERT_WEBHOOK: ${ALERT_WEBHOOK:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3005/healthz"]
+      interval: 60s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
     volumes:
       - ./data:/app/data
       - ./config:/app/config

@@ -33,12 +33,35 @@ const PRONOS_FILE = path.join(DATA, "pronos.json");
 const PUSH_FILE = path.join(DATA, "push.json");
 const VAPID_FILE = path.join(DATA, "vapid.json");
 const CRAWL_DAYS = Number(process.env.CRAWL_DAYS || 120);
+const ARCHIVE_DIR = path.join(DATA, "archive");
+const IMG_MAX_MB = Number(process.env.IMG_MAX_MB || 300);
 fs.mkdirSync(IMG_DIR, { recursive: true });
 fs.mkdirSync(TIMELINE_DIR, { recursive: true });
 
 const readJson = (file, fallback) => {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
 };
+// Écriture atomique : fichier temporaire puis rename. Un arrêt brutal en pleine écriture
+// laisse l'ancienne version intacte au lieu d'un JSON tronqué (games.json pèse plusieurs Mo).
+function saveJson(file, data, replacer, space) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, replacer, space));
+  fs.renameSync(tmp, file);
+}
+
+// Journal : une ligne par événement, « date NIVEAU [tâche] message », compté par tâche pour /status.
+const jobStats = new Map(); // nom → { runs, running, lastStart, lastEnd, ms, errors, lastError, lastErrorAt }
+const jobOf = (name) => jobStats.get(name) || jobStats.set(name, { runs: 0, running: false, errors: 0, warnings: 0, streak: 0 }).get(name);
+function log(level, job, msg) {
+  const line = `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} [${job}] ${msg}`;
+  if (level === "error" || level === "warn") {
+    const j = jobOf(job);
+    j[level === "error" ? "errors" : "warnings"]++;
+    j.lastError = msg; j.lastErrorAt = Date.now();
+    console.error(line);
+  } else console.log(line);
+}
+
 // Relu à chaque requête : on peut éditer config/*.json sans redémarrer.
 const config = (name) => readJson(path.resolve("config", name), {});
 
@@ -206,14 +229,14 @@ async function refreshLineups() {
         if (code) lineup[code] = side.participantMetadata.map((p) => ({ id: p.esportsPlayerId, name: p.summonerName, role: p.role }));
       }
       state.lineups[id] = lineup;
-      if (++fetched % 20 === 0) fs.writeFileSync(LINEUP_FILE, JSON.stringify(state.lineups));
+      if (++fetched % 20 === 0) saveJson(LINEUP_FILE, state.lineups);
     } catch (err) {
-      console.error(new Date().toISOString(), `lineup ${id}: ${err.message || err}`);
+      log("warn", "lineup", `${id}: ${err.message || err}`);
     }
   }
   // On ne garde que les matchs encore utiles.
   for (const id of Object.keys(state.lineups)) if (!wanted.has(id)) delete state.lineups[id];
-  fs.writeFileSync(LINEUP_FILE, JSON.stringify(state.lineups));
+  saveJson(LINEUP_FILE, state.lineups);
 }
 
 // Titulaires (dernière game) d'un côté, le reste de l'effectif de l'autre.
@@ -280,7 +303,7 @@ async function refreshLive() {
   }
   state.live = live;
   state.liveAt = new Date().toISOString();
-  if (learnedChanged) fs.writeFileSync(LEARNED_FILE, JSON.stringify(state.learned, null, 2));
+  if (learnedChanged) saveJson(LEARNED_FILE, state.learned, null, 2);
 }
 
 // ---------- stats de game (flux livestats) ----------
@@ -425,13 +448,26 @@ async function crawlGames() {
         // Certaines games n'ont jamais de stats (pannes du flux) : on n'insiste pas au-delà de 2 jours.
         if (ok || Date.now() - Date.parse(m.start) > 2 * 86400e3) state.games.done.push(m.id);
       } catch (err) {
-        console.error(new Date().toISOString(), `crawl ${m.id}: ${err.message || err}`);
+        log("warn", "crawl", `${m.id}: ${err.message || err}`);
       }
-      if (++n % 15 === 0) fs.writeFileSync(GAMES_FILE, JSON.stringify(state.games));
+      if (++n % 15 === 0) saveJson(GAMES_FILE, state.games);
     }
-    // Ménage : on oublie ce qui sort de la fenêtre.
-    for (const [id, g] of Object.entries(state.games.games)) if (Date.parse(g.start) < horizon - 30 * 86400e3) delete state.games.games[id];
-    fs.writeFileSync(GAMES_FILE, JSON.stringify(state.games));
+    // Ménage : ce qui sort de la fenêtre part dans data/archive/games-AAAA-MM.json (rien n'est perdu,
+    // mais games.json reste léger : il est relu en entier au démarrage et réécrit à chaque passage).
+    const old = Object.entries(state.games.games).filter(([, g]) => Date.parse(g.start) < horizon - 30 * 86400e3);
+    if (old.length) {
+      fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
+      const byMonth = new Map();
+      for (const [id, g] of old) { const k = g.start.slice(0, 7); (byMonth.get(k) || byMonth.set(k, {}).get(k))[id] = g; }
+      for (const [month, games] of byMonth) {
+        const file = path.join(ARCHIVE_DIR, `games-${month}.json`);
+        saveJson(file, { ...readJson(file, {}), ...games });
+      }
+      for (const [id] of old) delete state.games.games[id];
+      log("info", "crawl", `${old.length} games archivées (${[...byMonth.keys()].join(", ")})`);
+    }
+    if (state.games.done.length > 6000) state.games.done = state.games.done.slice(-6000);
+    saveJson(GAMES_FILE, state.games);
   } finally {
     crawling = false;
   }
@@ -543,9 +579,9 @@ async function buildTimeline(sum) {
 // ---------- notifications (Web Push) ----------
 
 let vapid = readJson(VAPID_FILE, null);
-if (!vapid) { vapid = webpush.generateVAPIDKeys(); fs.writeFileSync(VAPID_FILE, JSON.stringify(vapid)); }
+if (!vapid) { vapid = webpush.generateVAPIDKeys(); saveJson(VAPID_FILE, vapid); }
 webpush.setVapidDetails("https://recall.miraki.fr", vapid.publicKey, vapid.privateKey);
-const savePush = () => fs.writeFileSync(PUSH_FILE, JSON.stringify(state.push));
+const savePush = () => saveJson(PUSH_FILE, state.push);
 
 // Pastille de l'icône : nombre de matchs en direct des équipes suivies.
 const liveFor = (favs) => [...state.events.values()].filter((e) => state.live.has(e.id) && e.teams.some((t) => favs.includes(t.code))).length;
@@ -586,7 +622,7 @@ async function notifyAll() {
       const payload = JSON.stringify({ title: s.spoil && j.safeTitle ? j.safeTitle : j.title, body: s.spoil ? j.safe : j.body, tag: j.key, url: "/#a-venir", badge });
       webpush.sendNotification(s.sub, payload, { TTL: 900 }).catch((err) => {
         if (err.statusCode === 404 || err.statusCode === 410) { delete state.push.subs[endpoint]; savePush(); }
-        else console.error(new Date().toISOString(), `push: ${err.statusCode || err.message}`);
+        else log("warn", "push", `${err.statusCode || err.message}`);
       });
     }
   }
@@ -827,7 +863,17 @@ async function purgeImages() {
       if (png.length < st.size) { fs.writeFileSync(file, png); fs.writeFileSync(file + ".json", JSON.stringify({ type: "image/png" })); freed += st.size - png.length; }
     } catch {}
   }
-  if (freed > 1e6) console.log(new Date().toISOString(), `images : ${Math.round(freed / 1e6)} Mo libérés`);
+  // Plafond : au-delà de IMG_MAX_MB, on supprime les moins récemment servies jusqu'à 80 % du plafond.
+  const files = fs.readdirSync(IMG_DIR).filter((f) => !f.endsWith(".json")).map((f) => { const st = fs.statSync(path.join(IMG_DIR, f)); return { f, size: st.size, at: st.mtimeMs }; });
+  let total = files.reduce((n, x) => n + x.size, 0);
+  if (total > IMG_MAX_MB * 1e6) {
+    for (const x of files.sort((a, b) => a.at - b.at)) {
+      if (total <= IMG_MAX_MB * 0.8e6) break;
+      fs.rmSync(path.join(IMG_DIR, x.f), { force: true }); fs.rmSync(path.join(IMG_DIR, x.f + ".json"), { force: true });
+      total -= x.size; freed += x.size;
+    }
+  }
+  if (freed > 1e6) log("info", "images", `${Math.round(freed / 1e6)} Mo libérés`);
 }
 
 // Abonnement agenda : /calendar.ics?leagues=lec,lfl&teams=KC,G2
@@ -895,7 +941,7 @@ app.get("/api/live", async (req, res) => {
   const out = {};
   await Promise.all([...state.live].map(async ([id, entry]) => {
     try { const d = await liveStats(id, entry); if (d) out[id] = d; }
-    catch (err) { console.error(new Date().toISOString(), `live ${id}: ${err.message || err}`); }
+    catch (err) { log("warn", "live", `${id}: ${err.message || err}`); }
   }));
   res.set("Cache-Control", "no-store").json(out);
 });
@@ -1034,7 +1080,7 @@ app.get("/api/timeline", async (req, res) => {
           state.games.games[game] = { id: game, ...sum };
         }
         const tl = await buildTimeline({ ...sum, gameId: game });
-        fs.writeFileSync(file, JSON.stringify(tl));
+        saveJson(file, tl);
         return tl;
       })().finally(() => setTimeout(() => timelineJobs.delete(game), 1000)));
     }
@@ -1114,16 +1160,27 @@ app.get("/api/player/:id", (req, res) => {
 
 // ---------- pronostics : pseudo + code PIN, verrouillés au début du match ----------
 
-const savePronos = () => fs.writeFileSync(PRONOS_FILE, JSON.stringify(state.pronos));
+const savePronos = () => saveJson(PRONOS_FILE, state.pronos);
 const pinHash = (name, pin) => crypto.createHash("sha256").update(`recall|${name.toLowerCase()}|${pin}`).digest("hex");
 // Anti-force brute : 5 codes faux de suite bloquent le pseudo 15 min, 20 essais ratés bloquent l'IP 15 min.
-const pinFails = new Map(); // "n|pseudo" ou "ip|adresse" → { n, until }
+// Persisté dans data/security.json : un redémarrage ne remet plus les compteurs à zéro.
+const SECURITY_FILE = path.join(DATA, "security.json");
+const pinFails = new Map(Object.entries(readJson(SECURITY_FILE, {}).pinFails || {})); // "n|pseudo" ou "ip|adresse" → { n, until }
+let securityTimer = null;
+const saveSecurity = () => {
+  clearTimeout(securityTimer);
+  securityTimer = setTimeout(() => {
+    for (const [k, f] of pinFails) if (f.until && f.until < Date.now() - 3600e3) pinFails.delete(k);
+    saveJson(SECURITY_FILE, { pinFails: Object.fromEntries(pinFails) });
+  }, 2000);
+};
 const lockedFor = (k) => { const f = pinFails.get(k); return f && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 60e3) : 0; };
 function failPin(k, max) {
   const f = pinFails.get(k) || { n: 0, until: 0 };
   if (f.until && f.until <= Date.now()) { f.n = 0; f.until = 0; }
   if (++f.n >= max) f.until = Date.now() + 15 * 60e3;
   pinFails.set(k, f);
+  saveSecurity();
 }
 function authProno(body, ip) {
   const name = String(body?.name || "").trim();
@@ -1144,7 +1201,7 @@ function authProno(body, ip) {
     failPin(`n|${key}`, 5); failPin(`ip|${ip}`, 20);
     return { error: "Ce pseudo existe déjà avec un autre code." };
   }
-  pinFails.delete(`n|${key}`);
+  if (pinFails.delete(`n|${key}`)) saveSecurity();
   return { key };
 }
 const validScores = (bo) => (bo >= 2 ? Array.from({ length: Math.ceil(bo / 2) }, (_, i) => `${Math.ceil(bo / 2)}-${i}`) : []);
@@ -1296,13 +1353,13 @@ async function enrichAll() {
     const todo = allGames().filter((g) => g.xv !== ENRICH_VERSION).sort((a, b) => b.start.localeCompare(a.start));
     let n = 0;
     await pool(todo, 4, async (g) => {
-      try { await enrichGame(g); g.xv = ENRICH_VERSION; } catch (err) { console.error(new Date().toISOString(), `enrich ${g.id}: ${err.message || err}`); }
-      if (++n % 40 === 0) { fs.writeFileSync(GAMES_FILE, JSON.stringify(state.games)); playersCache.clear(); }
+      try { await enrichGame(g); g.xv = ENRICH_VERSION; } catch (err) { log("warn", "enrich", `${g.id}: ${err.message || err}`); }
+      if (++n % 40 === 0) { saveJson(GAMES_FILE, state.games); playersCache.clear(); }
     });
     // Premiers sang / tour / drake des 30 derniers jours (fiches équipe, comparateur) : plus coûteux, on se limite au récent.
     const recent = allGames().filter((g) => g.firsts === undefined && Date.now() - Date.parse(g.start) < 30 * 86400e3);
-    await pool(recent, 3, async (g, k) => { await computeFirsts(g.id); if (k % 20 === 19) fs.writeFileSync(GAMES_FILE, JSON.stringify(state.games)); });
-    if (todo.length || recent.length) { fs.writeFileSync(GAMES_FILE, JSON.stringify(state.games)); playersCache.clear(); }
+    await pool(recent, 3, async (g, k) => { await computeFirsts(g.id); if (k % 20 === 19) saveJson(GAMES_FILE, state.games); });
+    if (todo.length || recent.length) { saveJson(GAMES_FILE, state.games); playersCache.clear(); }
   } finally {
     enriching = false;
   }
@@ -1630,7 +1687,7 @@ async function withAllResults(title, career) {
   try {
     const all = parseResults((await wikiPage(`${title}/Tournament Results`)).html, 0);
     if (all.length > career.results.length) career.results = all;
-  } catch {}
+  } catch (err) { log("info", "wiki", `${title}/Tournament Results indisponible : ${err.message}`); }
   return { title, ...career };
 }
 async function findCareer(name, real) {
@@ -1657,8 +1714,8 @@ function careerOf(id) {
   if (!careerJobs.has(id)) {
     const real = photoOf().get(id)?.real || "";
     careerJobs.set(id, findCareer(info.name, real)
-      .then((data) => { fs.writeFileSync(file, JSON.stringify({ at: Date.now(), data })); return data; })
-      .catch((err) => { console.error(new Date().toISOString(), `wiki ${info.name}: ${err.message}`); return cached?.data || null; })
+      .then((data) => { saveJson(file, { at: Date.now(), data }); return data; })
+      .catch((err) => { log("warn", "wiki", `${info.name}: ${err.message}`); return cached?.data || null; })
       .finally(() => careerJobs.delete(id)));
   }
   return careerJobs.get(id);
@@ -1744,10 +1801,10 @@ async function crawlDrafts() {
         try {
           const page = await wikiFetch({ action: "parse", page: p.title, prop: "text", disablelimitreport: "1" });
           pbStore.pages[p.title] = { rev, rows: parsePicksBans(page.parse.text["*"]) };
-        } catch (err) { console.error(new Date().toISOString(), `draft ${p.title}: ${err.message}`); }
+        } catch (err) { log("warn", "draft", `${p.title}: ${err.message}`); }
       }
     }
-    fs.writeFileSync(PB_FILE, JSON.stringify(pbStore));
+    saveJson(PB_FILE, pbStore);
     // Clé wiki (« jarvaniv », « renataglasc ») → id Data Dragon, puis index par jeu de picks.
     const idOf = (k) => state.champions.keys[k] || null;
     const index = new Map();
@@ -1765,8 +1822,8 @@ async function crawlDrafts() {
       const steps = index.get(pickKey(side("blue"), side("red")));
       if (steps) { g.pb = steps; found++; }
     }
-    if (found) fs.writeFileSync(GAMES_FILE, JSON.stringify(state.games));
-    console.log(new Date().toISOString(), `drafts : ${found}/${todo.length} games complétées (${list.length} pages wiki)`);
+    if (found) saveJson(GAMES_FILE, state.games);
+    log("info", "drafts", `${found}/${todo.length} games complétées (${list.length} pages wiki)`);
   } finally {
     pbRunning = false;
   }
@@ -1940,7 +1997,7 @@ app.get("/api/preview/:id", async (req, res) => {
     // Les « premiers » manquants se calculent en tâche de fond (quelques secondes par game).
     let pending = false;
     if (missing.length) {
-      const jobs = Promise.all(missing.map((g) => computeFirsts(g.id))).then(() => fs.writeFileSync(GAMES_FILE, JSON.stringify(state.games)));
+      const jobs = Promise.all(missing.map((g) => computeFirsts(g.id))).then(() => saveJson(GAMES_FILE, state.games));
       pending = await Promise.race([jobs.then(() => false), new Promise((r) => setTimeout(() => r(true), 4000))]);
     }
     res.json({
@@ -1962,7 +2019,7 @@ async function warmPreviews() {
     for (const t of ev.teams) for (const g of teamGames(t.code, ids).games) if (g.firsts === undefined) todo.add(g.id);
   }
   await pool([...todo], 3, (id) => computeFirsts(id));
-  if (todo.size) fs.writeFileSync(GAMES_FILE, JSON.stringify(state.games));
+  if (todo.size) saveJson(GAMES_FILE, state.games);
 }
 
 // Classement des joueurs du tournoi en cours d'une ligue.
@@ -2324,7 +2381,7 @@ app.get("/og/match/:id.png", async (req, res) => {
   const raw = state.events.get(req.params.id);
   if (!raw) return res.sendStatus(404);
   const ev = publicEvent(raw);
-  try { sendPng(res, await ogPng(`m:${ev.id}:${ev.state}`, 10 * 60e3, () => ogMatchSvg(ev))); } catch (err) { console.error("og", err); res.sendStatus(500); }
+  try { sendPng(res, await ogPng(`m:${ev.id}:${ev.state}`, 10 * 60e3, () => ogMatchSvg(ev))); } catch (err) { log("error", "og", err.stack || err.message); res.sendStatus(500); }
 });
 // Carte du site : la marque, ce qu'on y trouve, et les ligues suivies (logos en blanc).
 async function ogHomeSvg() {
@@ -2350,7 +2407,7 @@ async function ogHomeSvg() {
 </svg>`;
 }
 app.get("/og/home.png", async (req, res) => {
-  try { sendPng(res, await ogPng("home", 6 * 3600e3, ogHomeSvg)); } catch (err) { console.error("og", err); res.sendStatus(500); }
+  try { sendPng(res, await ogPng("home", 6 * 3600e3, ogHomeSvg)); } catch (err) { log("error", "og", err.stack || err.message); res.sendStatus(500); }
 });
 const ogStat = (x, label, value) => `<text x="${x}" y="470" fill="#F1F2F4" font-family="Anton" font-size="72">${xmlEsc(value)}</text><text x="${x}" y="512" fill="#8A8E97" font-family="Inter" font-size="26">${xmlEsc(label)}</text>`;
 app.get("/og/joueur/:id.png", async (req, res) => {
@@ -2364,7 +2421,7 @@ app.get("/og/joueur/:id.png", async (req, res) => {
       const tiles = [["KDA", dec(st.kda)], ["CS / min", dec(st.csm)], ["Participation", `${st.kp} %`], ["Gold @15", st.gd15 == null ? "–" : (st.gd15 > 0 ? "+" : "") + st.gd15]];
       return ogBrandSvg(info.name.toUpperCase(), sub + tiles.map(([l, v], i) => ogStat(64 + i * 270, l, v)).join(""));
     }));
-  } catch (err) { console.error("og", err); res.sendStatus(500); }
+  } catch (err) { log("error", "og", err.stack || err.message); res.sendStatus(500); }
 });
 app.get("/og/equipe/:slug.png", async (req, res) => {
   const t = resolveTeam(req.params.slug);
@@ -2379,15 +2436,16 @@ app.get("/og/equipe/:slug.png", async (req, res) => {
       const img = uri ? `<image xlink:href="${uri}" x="860" y="150" width="280" height="280" preserveAspectRatio="xMidYMid meet"/>` : "";
       return ogBrandSvg(t.code, sub + tiles.map(([l, v], i) => ogStat(64 + i * 270, l, v)).join("") + img).replace('<svg xmlns="http://www.w3.org/2000/svg"', '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"');
     }));
-  } catch (err) { console.error("og", err); res.sendStatus(500); }
+  } catch (err) { log("error", "og", err.stack || err.message); res.sendStatus(500); }
 });
 app.get("/og/pronos.png", async (req, res) => {
-  try { sendPng(res, await ogPng("pronos", 5 * 60e3, ogPronosSvg)); } catch (err) { console.error("og", err); res.sendStatus(500); }
+  try { sendPng(res, await ogPng("pronos", 5 * 60e3, ogPronosSvg)); } catch (err) { log("error", "og", err.stack || err.message); res.sendStatus(500); }
 });
 
 // Pages partageables : la même appli, avec des balises d'aperçu propres à chaque lien.
 // app.js et app.css sont servis avec un ?v=<empreinte> : cache long côté navigateur, renouvelé à chaque déploiement.
 const assetHash = (f) => crypto.createHash("sha1").update(fs.readFileSync(path.resolve("public", f))).digest("hex").slice(0, 10);
+const ASSET_V = assetHash("app.js");
 const INDEX = fs.readFileSync(path.resolve("public/index.html"), "utf8")
   .replace('href="/app.css"', `href="/app.css?v=${assetHash("app.css")}"`)
   .replace('src="/app.js"', `src="/app.js?v=${assetHash("app.js")}"`);
@@ -2442,7 +2500,24 @@ app.get("/comparer", (req, res) => {
   page(req, res, { title: "Comparateur — recall.gg", desc: "Compare deux joueurs ou deux équipes LoL esports, stat par stat.", image: "/og/home.png" });
 });
 
-app.get("/healthz", (req, res) => res.json({ ok: true, events: state.events.size, updatedAt: state.updatedAt }));
+// Sain = le calendrier s'est actualisé récemment (sinon l'API lolesports ou le serveur est bloqué).
+app.get("/healthz", (req, res) => {
+  const age = state.updatedAt ? Date.now() - new Date(state.updatedAt).getTime() : Infinity;
+  const ok = age < Math.max(15, SCHEDULE_MINUTES * 5) * 60e3;
+  res.status(ok ? 200 : 503).json({ ok, events: state.events.size, updatedAt: state.updatedAt, lastError: state.lastError });
+});
+const BOOT = Date.now();
+app.get("/api/status", (req, res) => {
+  const size = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
+  const dirSize = (d) => { try { return fs.readdirSync(d).reduce((n, f) => n + size(path.join(d, f)), 0); } catch { return 0; } };
+  res.set("Cache-Control", "no-store").json({
+    now: Date.now(), boot: BOOT, version: ASSET_V, mem: process.memoryUsage().rss,
+    counts: { events: state.events.size, live: state.live.size, teams: state.teams.length, games: Object.keys(state.games.games).length, pronoUsers: Object.keys(state.pronos.users).length, pushSubs: Object.keys(state.push.subs).length },
+    disk: { games: size(GAMES_FILE), lineups: size(LINEUP_FILE), img: dirSize(IMG_DIR), timelines: dirSize(TIMELINE_DIR), wiki: dirSize(path.join(DATA, "wiki")) },
+    updatedAt: state.updatedAt, liveAt: state.liveAt, lastError: state.lastError,
+    jobs: Object.fromEntries([...jobStats].sort()),
+  });
+});
 app.get("/index.html", (req, res) => res.redirect("/"));
 app.use(express.static("public", {
   extensions: ["html"],
@@ -2454,9 +2529,30 @@ app.use(express.static("public", {
 
 // ---------- boucles ----------
 
+// Alertes Discord (facultatif : ALERT_WEBHOOK=https://discord.com/api/webhooks/…) :
+// une tâche qui échoue 3 fois de suite, puis son rétablissement.
+const ALERT_WEBHOOK = process.env.ALERT_WEBHOOK || "";
+async function alert(text) {
+  log("warn", "alert", text);
+  if (!ALERT_WEBHOOK) return;
+  try {
+    await fetch(ALERT_WEBHOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "recall.gg", content: text.slice(0, 1900) }), signal: AbortSignal.timeout(10000) });
+  } catch (err) { console.error("alerte non envoyée :", err.message); }
+}
+// Une tâche ne se relance pas tant que l'exécution précédente tourne (le crawl peut dépasser 30 min).
 async function guard(name, fn) {
-  try { await fn(); state.lastError = null; }
-  catch (err) { state.lastError = `${name}: ${err.message || err}`; console.error(new Date().toISOString(), state.lastError); }
+  const j = jobOf(name);
+  if (j.running) { j.skipped = (j.skipped || 0) + 1; return; }
+  j.running = true; j.lastStart = Date.now();
+  try {
+    await fn(); state.lastError = null; j.ok = true;
+    if (j.alerted) { j.alerted = false; alert(`✅ recall.gg : la tâche « ${name} » refonctionne.`); }
+    j.streak = 0;
+  } catch (err) {
+    state.lastError = `${name}: ${err.message || err}`; j.ok = false; log("error", name, err.message || String(err));
+    if (++j.streak >= 3 && !j.alerted) { j.alerted = true; alert(`⚠️ recall.gg : la tâche « ${name} » échoue depuis ${j.streak} passages — ${err.message || err}`); }
+  }
+  finally { j.running = false; j.runs++; j.lastEnd = Date.now(); j.ms = j.lastEnd - j.lastStart; }
 }
 
 await guard("leagues", refreshLeagues);
