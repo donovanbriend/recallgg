@@ -1138,3 +1138,21 @@ table.sim-t td { width: 38px; height: 28px; text-align: center; border-radius: 5
 .sim-m button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 6px 8px; font-weight: 600; font-size: 12.5px; cursor: pointer; }
 .sim-m button i { font-style: normal; font-weight: 400; color: var(--muted); font-size: 11px; }
 .sim-m button[aria-pressed="true"] { background: var(--ink); color: var(--bg); } .sim-m button[aria-pressed="true"] i { color: inherit; opacity: .7; }
+.hbars.calib li { grid-template-columns: 64px minmax(0, 1fr) 76px; }
+.colbars.wk small { font-size: 9.5px; }
+@media (max-width: 720px) { .colbars.wk > div:nth-child(odd) small { visibility: hidden; } .colbars.wk span { font-size: 10px; } }
+.st-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.st-tabs::-webkit-scrollbar { display: none; }
+.st-tabs button { white-space: nowrap; flex: none; }
+
+/* pronos : ligues, bonus, badges */
+.pr-groups { margin: 4px 0 6px; }
+.pr-gform { margin: 6px 0 10px; } .pr-gform summary { list-style: none; cursor: pointer; font-size: 13px; } .pr-gform summary::-webkit-details-marker { display: none; }
+.pr-gform .pr-login { margin-top: 8px; }
+.pr-bonus span:first-child { font-size: 11.5px; }
+.pr-sharepick { margin-left: auto; display: inline-flex; gap: 5px; align-items: center; font-size: 12px; } .pr-sharepick svg { width: 13px; height: 13px; }
+.pr-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font: 600 10px/1.5 var(--mono); font-style: normal; letter-spacing: .03em; color: #F5B731; background: color-mix(in srgb, #F5B731 14%, transparent); vertical-align: 1px; }
+.pr-badge.hot { color: #FF8A5B; background: color-mix(in srgb, #FF8A5B 14%, transparent); }
+.pr-invite { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, #3987e5 14%, transparent); font-size: 13px; }
+.mono { font-family: var(--mono); letter-spacing: .04em; }
+.pr-others small { color: var(--muted); }

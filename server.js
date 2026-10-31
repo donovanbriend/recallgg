@@ -1225,7 +1225,17 @@ app.get("/api/player/:id", (req, res) => {
 // ---------- pronostics : pseudo + code PIN, verrouillés au début du match ----------
 
 const savePronos = () => saveJson(PRONOS_FILE, state.pronos);
+// Ancien format : sha256 (4 chiffres = 10 000 essais hors ligne si le fichier fuit). Nouveau : scrypt salé,
+// migré à la première connexion réussie.
 const pinHash = (name, pin) => crypto.createHash("sha256").update(`recall|${name.toLowerCase()}|${pin}`).digest("hex");
+const scryptHash = (secret, salt = crypto.randomBytes(16).toString("hex")) => `s1$${salt}$${crypto.scryptSync(secret, salt, 32, { N: 16384 }).toString("hex")}`;
+function checkSecret(stored, secret, legacy) {
+  if (!stored) return false;
+  if (!stored.startsWith("s1$")) return stored === legacy;
+  const [, salt, hash] = stored.split("$");
+  const got = crypto.scryptSync(secret, salt, 32, { N: 16384 });
+  return crypto.timingSafeEqual(got, Buffer.from(hash, "hex"));
+}
 // Anti-force brute : 5 codes faux de suite bloquent le pseudo 15 min, 20 essais ratés bloquent l'IP 15 min.
 // Persisté dans data/security.json : un redémarrage ne remet plus les compteurs à zéro.
 const SECURITY_FILE = path.join(DATA, "security.json");
@@ -1235,7 +1245,7 @@ const saveSecurity = () => {
   clearTimeout(securityTimer);
   securityTimer = setTimeout(() => {
     for (const [k, f] of pinFails) if (f.until && f.until < Date.now() - 3600e3) pinFails.delete(k);
-    saveJson(SECURITY_FILE, { pinFails: Object.fromEntries(pinFails) });
+    saveJson(SECURITY_FILE, { pinFails: Object.fromEntries(pinFails), shareSecret: SHARE_SECRET });
   }, 2000);
 };
 const lockedFor = (k) => { const f = pinFails.get(k); return f && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 60e3) : 0; };
@@ -1257,15 +1267,16 @@ function authProno(body, ip) {
   const user = state.pronos.users[key];
   if (!user) {
     if (Object.keys(state.pronos.users).length >= 300) return { error: "Trop de joueurs inscrits." };
-    state.pronos.users[key] = { name, pin: pinHash(name, pin), at: new Date().toISOString() };
+    state.pronos.users[key] = { name, pin: scryptHash(`${key}|${pin}`), at: new Date().toISOString() };
     savePronos();
     return { key, created: true };
   }
-  if (user.pin !== pinHash(name, pin)) {
+  if (!checkSecret(user.pin, `${key}|${pin}`, pinHash(name, pin))) {
     failPin(`n|${key}`, 5); failPin(`ip|${ip}`, 20);
     return { error: "Ce pseudo existe déjà avec un autre code." };
   }
   if (pinFails.delete(`n|${key}`)) saveSecurity();
+  if (!user.pin.startsWith("s1$")) { user.pin = scryptHash(`${key}|${pin}`); savePronos(); }
   return { key };
 }
 const validScores = (bo) => (bo >= 2 ? Array.from({ length: Math.ceil(bo / 2) }, (_, i) => `${Math.ceil(bo / 2)}-${i}`) : []);
@@ -1274,37 +1285,157 @@ function resultOf(id) {
   if (ev?.state === "completed") return ev;
   return state.completed.get(id) || null;
 }
-function pronoBoard() {
-  const board = new Map(Object.entries(state.pronos.users).map(([k, u]) => [k, { name: u.name, points: 0, good: 0, exact: 0, total: 0 }]));
-  for (const [id, picks] of Object.entries(state.pronos.picks)) {
-    const m = resultOf(id);
-    if (!m) continue;
-    const win = m.teams.find((t) => t.outcome === "win");
-    if (!win) continue;
-    const lose = m.teams.find((t) => t !== win);
-    const score = `${win.wins ?? 0}-${lose.wins ?? 0}`;
-    for (const [k, p] of Object.entries(picks)) {
+// Bonus sur la game 1 : premier sang (sigle) et durée (plus / moins de 30 min de jeu). Un point chacun.
+function game1Of(matchId) {
+  return allGames().find((g) => g.match === matchId && g.n === 1) || null;
+}
+function bonusResult(matchId) {
+  const g = game1Of(matchId);
+  if (!g) return null;
+  return { fb: g.firsts?.blood || null, long: g.play || g.dur ? (gdur(g) >= 1800 ? "plus" : "moins") : null };
+}
+// Points d'un prono, et le détail (pour les badges).
+function scorePick(p, m, pre) {
+  const win = m.teams.find((t) => t.outcome === "win");
+  if (!win) return null;
+  const lose = m.teams.find((t) => t !== win);
+  const score = `${win.wins ?? 0}-${lose.wins ?? 0}`;
+  const good = p.winner === win.code, exact = good && !!p.score && p.score === score;
+  const b = p.bonus ? bonusResult(m.id) : null;
+  const fb = !!(b?.fb && p.bonus?.fb && p.bonus.fb === b.fb), long = !!(b?.long && p.bonus?.long && p.bonus.long === b.long);
+  // « Contre le modèle » : bon prono alors que le modèle donnait l'autre équipe favorite (≥ 60 %).
+  const fav = pre && pre.p !== 0.5 ? (pre.p > 0.5 ? pre.a : pre.b) : null;
+  const upset = good && fav && fav !== p.winner && Math.max(pre.p, 1 - pre.p) >= 0.6;
+  return { good, exact, fb, long, upset, points: (good ? 1 : 0) + (exact ? 1 : 0) + (fb ? 1 : 0) + (long ? 1 : 0) };
+}
+const BADGES = [
+  ["streak5", "En feu", "5 bons pronos d'affilée", (x) => x.best >= 5],
+  ["streak10", "Inarrêtable", "10 bons pronos d'affilée", (x) => x.best >= 10],
+  ["exact5", "Sniper", "5 scores exacts", (x) => x.exact >= 5],
+  ["upset3", "Contre le modèle", "3 bons pronos contre le favori du modèle", (x) => x.upsets >= 3],
+  ["bonus5", "Œil de lynx", "5 bonus trouvés", (x) => x.bonus >= 5],
+  ["fifty", "Fidèle", "50 matchs pronostiqués", (x) => x.total >= 50],
+];
+function pronoBoard(members = null) {
+  const users = Object.entries(state.pronos.users).filter(([k]) => !members || members.includes(k));
+  const board = new Map(users.map(([k, u]) => [k, { key: k, name: u.name, points: 0, good: 0, exact: 0, total: 0, bonus: 0, upsets: 0, streak: 0, best: 0, seq: [] }]));
+  const ids = Object.keys(state.pronos.picks).map((id) => [id, resultOf(id)]).filter(([, m]) => m).sort((a, b) => a[1].start.localeCompare(b[1].start));
+  for (const [id, m] of ids) {
+    for (const [k, p] of Object.entries(state.pronos.picks[id])) {
       const row = board.get(k);
       if (!row) continue;
-      row.total++;
-      if (p.winner !== win.code) continue;
-      row.good++; row.points++;
-      if (p.score && p.score === score) { row.exact++; row.points++; }
+      const r = scorePick(p, m, state.elo.pre.get(id));
+      if (!r) continue;
+      row.total++; row.points += r.points;
+      if (r.good) { row.good++; row.streak++; row.best = Math.max(row.best, row.streak); } else row.streak = 0;
+      if (r.exact) row.exact++;
+      row.bonus += (r.fb ? 1 : 0) + (r.long ? 1 : 0);
+      if (r.upset) row.upsets++;
     }
   }
   // Le modèle joue aussi : il prend le favori de son Elo d'avant-match sur chaque match pronostiqué (sans score).
   const bot = { name: "Le modèle", bot: true, points: 0, good: 0, exact: 0, total: 0 };
-  for (const id of Object.keys(state.pronos.picks)) {
-    const m = resultOf(id), pre = state.elo.pre.get(id);
-    const win = m?.teams.find((t) => t.outcome === "win");
+  for (const [id, m] of ids) {
+    if (members && !Object.keys(state.pronos.picks[id]).some((k) => members.includes(k))) continue;
+    const pre = state.elo.pre.get(id);
+    const win = m.teams.find((t) => t.outcome === "win");
     if (!win || !pre || pre.p === 0.5) continue;
     bot.total++;
     if ((pre.p > 0.5 ? pre.a : pre.b) === win.code) { bot.good++; bot.points++; }
   }
-  const rows = [...board.values()].filter((r) => r.total);
+  const rows = [...board.values()].filter((r) => r.total).map(({ seq, ...r }) => ({ ...r, badges: BADGES.filter(([, , , ok]) => ok(r)).map(([id, label, desc]) => ({ id, label, desc })) }));
   if (bot.total) rows.push(bot);
   return rows.sort((a, b) => b.points - a.points || b.exact - a.exact || a.total - b.total);
 }
+
+// ---- ligues privées : un code d'invitation, un classement à part ----
+state.pronos.groups ||= {};
+const groupCode = () => { let c; do c = crypto.randomBytes(4).toString("base64url").replace(/[-_]/g, "").slice(0, 6).toUpperCase(); while (c.length < 6 || state.pronos.groups[c]); return c; };
+const myGroups = (key) => Object.entries(state.pronos.groups).filter(([, g]) => g.members.includes(key)).map(([code, g]) => ({ code, name: g.name, members: g.members.length, owner: g.owner === key }));
+app.post("/api/pronos/group", (req, res) => {
+  const a = authProno(req.body, req.ip);
+  if (a.error) return res.status(400).json(a);
+  const action = req.body.action;
+  if (action === "create") {
+    const name = String(req.body.groupName || "").trim();
+    if (!/^[\p{L}\p{N} ._'!-]{2,30}$/u.test(name)) return res.status(400).json({ error: "Nom : 2 à 30 caractères." });
+    if (myGroups(a.key).filter((g) => g.owner).length >= 5) return res.status(400).json({ error: "5 ligues créées au maximum." });
+    const code = groupCode();
+    state.pronos.groups[code] = { name, owner: a.key, members: [a.key], at: new Date().toISOString() };
+    savePronos();
+    return res.json({ ok: true, code, groups: myGroups(a.key) });
+  }
+  const code = String(req.body.code || "").trim().toUpperCase();
+  const g = state.pronos.groups[code];
+  if (!g) return res.status(404).json({ error: "Code de ligue inconnu." });
+  if (action === "join") {
+    if (!g.members.includes(a.key)) { if (g.members.length >= 100) return res.status(400).json({ error: "Ligue complète." }); g.members.push(a.key); savePronos(); }
+    return res.json({ ok: true, code, groups: myGroups(a.key) });
+  }
+  if (action === "leave") {
+    g.members = g.members.filter((k) => k !== a.key);
+    if (!g.members.length) delete state.pronos.groups[code];
+    else if (g.owner === a.key) g.owner = g.members[0];
+    savePronos();
+    return res.json({ ok: true, groups: myGroups(a.key) });
+  }
+  res.status(400).json({ error: "action inconnue" });
+});
+app.get("/api/pronos/group/:code", (req, res) => {
+  const g = state.pronos.groups[String(req.params.code).toUpperCase()];
+  if (!g) return res.status(404).json({ error: "Code de ligue inconnu." });
+  res.json({ name: g.name, members: g.members.length });
+});
+
+// ---- code de secours : réinitialiser son code PIN sans e-mail ----
+app.post("/api/pronos/recovery", (req, res) => {
+  const a = authProno(req.body, req.ip);
+  if (a.error) return res.status(400).json(a);
+  const code = crypto.randomBytes(9).toString("base64url").replace(/[-_]/g, "x").slice(0, 12).toUpperCase();
+  state.pronos.users[a.key].recovery = scryptHash(`${a.key}|${code}`);
+  savePronos();
+  res.json({ ok: true, code: code.replace(/(.{4})(?=.)/g, "$1-") });
+});
+app.post("/api/pronos/reset", (req, res) => {
+  const name = String(req.body?.name || "").trim(), key = name.toLowerCase();
+  const code = String(req.body?.code || "").replace(/[^a-z0-9]/gi, "").toUpperCase();
+  const pin = String(req.body?.pin || "");
+  const wait = Math.max(lockedFor(`n|${key}`), lockedFor(`ip|${req.ip}`));
+  if (wait) return res.status(429).json({ error: `Trop d'essais : réessaie dans ${wait} min.` });
+  if (!/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: "Nouveau code : 4 à 8 chiffres." });
+  const user = state.pronos.users[key];
+  if (!user?.recovery || !checkSecret(user.recovery, `${key}|${code}`, null)) {
+    failPin(`n|${key}`, 5); failPin(`ip|${req.ip}`, 20);
+    return res.status(400).json({ error: "Pseudo ou code de secours incorrect." });
+  }
+  user.pin = scryptHash(`${key}|${pin}`);
+  delete user.recovery; // usage unique
+  savePronos();
+  res.json({ ok: true, name: user.name });
+});
+
+// ---- carte de partage d'un prono : lien signé (personne ne peut lire le prono d'un autre avant le match) ----
+const SHARE_SECRET = (() => { const f = readJson(SECURITY_FILE, {}); return f.shareSecret || crypto.randomBytes(24).toString("hex"); })();
+const shareToken = (matchId, key) => `${matchId}.${Buffer.from(key).toString("base64url")}.${crypto.createHmac("sha256", SHARE_SECRET).update(`${matchId}|${key}`).digest("base64url").slice(0, 16)}`;
+function readShare(token) {
+  const [matchId, k64, sig] = String(token).split(".");
+  if (!matchId || !k64 || !sig) return null;
+  const key = Buffer.from(k64, "base64url").toString();
+  const want = crypto.createHmac("sha256", SHARE_SECRET).update(`${matchId}|${key}`).digest("base64url").slice(0, 16);
+  if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  const pick = state.pronos.picks[matchId]?.[key];
+  const ev = state.events.get(matchId) || state.completed.get(matchId);
+  return pick && ev ? { key, name: state.pronos.users[key]?.name || key, pick, ev } : null;
+}
+if (!readJson(SECURITY_FILE, {}).shareSecret) saveSecurity(); // garder le secret d'un redémarrage à l'autre (liens déjà partagés)
+app.post("/api/pronos/share", (req, res) => {
+  const a = authProno(req.body, req.ip);
+  if (a.error) return res.status(400).json(a);
+  const id = String(req.body.match || "");
+  if (!state.pronos.picks[id]?.[a.key]) return res.status(404).json({ error: "Pas de prono sur ce match." });
+  res.json({ url: `/p/${shareToken(id, a.key)}` });
+});
+
 app.post("/api/pronos/login", (req, res) => {
   const a = authProno(req.body, req.ip);
   if (a.error) return res.status(400).json(a);
@@ -1323,22 +1454,26 @@ app.post("/api/pronos/pick", (req, res) => {
   if (req.body.winner == null) { delete picks[a.key]; savePronos(); return res.json({ ok: true }); }
   if (!codes.includes(req.body.winner)) return res.status(400).json({ error: "Équipe invalide." });
   const score = req.body.score && validScores(ev.bestOf).includes(req.body.score) ? req.body.score : null;
-  picks[a.key] = { winner: req.body.winner, score, at: new Date().toISOString() };
+  const b = req.body.bonus || {};
+  const bonus = { fb: codes.includes(b.fb) ? b.fb : null, long: ["plus", "moins"].includes(b.long) ? b.long : null };
+  picks[a.key] = { winner: req.body.winner, score, ...(bonus.fb || bonus.long ? { bonus } : {}), at: new Date().toISOString() };
   savePronos();
   res.json({ ok: true });
 });
 // Les pronos des autres ne sont visibles qu'une fois le match commencé.
 app.get("/api/pronos", (req, res) => {
   const me = String(req.query.name || "").toLowerCase();
+  const group = state.pronos.groups[String(req.query.group || "").toUpperCase()];
+  const members = group && group.members.includes(me) ? group.members : null;
   const out = {};
   for (const [id, picks] of Object.entries(state.pronos.picks)) {
     const ev = state.events.get(id);
     const started = !ev || publicEvent(ev).state !== "unstarted";
-    const list = Object.entries(picks).filter(([k]) => started || k === me)
-      .map(([k, p]) => ({ name: state.pronos.users[k]?.name || k, me: k === me, winner: p.winner, score: p.score }));
-    if (list.length || !started) out[id] = { count: Object.keys(picks).length, picks: list };
+    const list = Object.entries(picks).filter(([k]) => (started || k === me) && (!members || members.includes(k)))
+      .map(([k, p]) => ({ name: state.pronos.users[k]?.name || k, me: k === me, winner: p.winner, score: p.score, bonus: p.bonus || null }));
+    if (list.length || !started) out[id] = { count: Object.keys(picks).length, picks: list, result: started ? bonusResult(id) : null };
   }
-  res.json({ board: pronoBoard(), picks: out, model: { acc: state.elo.acc, n: state.elo.n } });
+  res.json({ board: pronoBoard(members), picks: out, model: { acc: state.elo.acc, n: state.elo.n }, groups: state.pronos.users[me] ? myGroups(me) : [], group: members ? { name: group.name } : null });
 });
 
 // ---------- notifications ----------
@@ -2596,6 +2731,28 @@ function ogBrandSvg(title, lines) {
 </svg>`;
 }
 
+// Carte « je mets 3–1 KC » : logos, sigles, score annoncé.
+async function ogPickSvg(sh) {
+  const ev = sh.ev, [a, b] = ev.teams, p = sh.pick;
+  const [la, lb] = await Promise.all([a.image ? dataUri(a.image) : null, b.image ? dataUri(b.image) : null]);
+  const league = state.leagues.get(ev.league)?.name || ev.league;
+  const d = new Date(ev.start);
+  const winner = p.winner === a.code ? a : b;
+  const sc = p.score ? p.score.replace("-", "–") : "";
+  const logoAt = (uri, x, on) => (uri ? `<image xlink:href="${uri}" x="${x}" y="300" width="150" height="150" opacity="${on ? 1 : .35}" preserveAspectRatio="xMidYMid meet"/>` : "");
+  const extra = [p.bonus?.fb ? `1er sang ${p.bonus.fb}` : null, p.bonus?.long ? `game 1 ${p.bonus.long === "plus" ? "+" : "−"} de 30 min` : null].filter(Boolean).join(" · ");
+  return ogBrandSvg(`${sh.name.toUpperCase()} MET`, `
+    ${logoAt(la, 64, winner === a)}${logoAt(lb, 986, winner === b)}
+    <text x="600" y="390" text-anchor="middle" fill="#F1F2F4" font-family="Anton" font-size="110">${xmlEsc(winner.code)}${sc ? " " + sc : ""}</text>
+    <text x="600" y="450" text-anchor="middle" fill="#A4A7AE" font-family="Inter" font-size="30">${xmlEsc(`${a.code} contre ${b.code} · ${league} · ${ogDay.format(d)}`)}</text>
+    ${extra ? `<text x="600" y="500" text-anchor="middle" fill="#6B6F78" font-family="Inter" font-size="26">${xmlEsc(extra)}</text>` : ""}
+    <text x="64" y="586" fill="#6B6F78" font-family="Inter" font-size="26">Et toi ? Pronostique sur recall.gg</text>`).replace("<svg ", '<svg xmlns:xlink="http://www.w3.org/1999/xlink" ');
+}
+app.get("/og/p/:token.png", async (req, res) => {
+  const sh = readShare(req.params.token);
+  if (!sh) return res.sendStatus(404);
+  try { sendPng(res, await ogPng(`p:${req.params.token}:${sh.pick.at}`, 3600e3, () => ogPickSvg(sh))); } catch (err) { log("error", "og", err.stack || err.message); res.sendStatus(500); }
+});
 async function ogPronosSvg() {
   const board = pronoBoard().slice(0, 5);
   const rows = board.map((r, i) => `<g transform="translate(64 ${330 + i * 58})">
@@ -2716,6 +2873,12 @@ app.get("/pronos", (req, res) => {
   page(req, res, { title: "Pronos entre amis — recall.gg", desc: top ? `En tête : ${top.name} avec ${top.points} pt${top.points > 1 ? "s" : ""}` : "Pronostique les prochains matchs LoL esports.", image: "/og/pronos.png" });
 });
 
+app.get("/p/:token", (req, res) => {
+  const sh = readShare(req.params.token);
+  if (!sh) return res.redirect("/pronos");
+  const [a, b] = sh.ev.teams;
+  page(req, res, { title: `${sh.name} met ${sh.pick.winner}${sh.pick.score ? " " + sh.pick.score.replace("-", "–") : ""} — ${a.code} contre ${b.code}`, desc: "Et toi, qui gagne ? Pronostique entre amis sur recall.gg.", image: `/og/p/${req.params.token}.png` });
+});
 app.get("/joueur/:key", (req, res) => {
   const id = resolvePlayer(req.params.key);
   const p = id && playerIndex().get(id);
