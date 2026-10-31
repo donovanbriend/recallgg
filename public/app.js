@@ -480,8 +480,10 @@ const dec = (n, d = 1) => n.toFixed(d).replace(".", ",");
 async function loadPlayers(slug) {
   playersData.set(slug, { loading: true });
   try {
-    const r = await fetch(`/api/players?league=${encodeURIComponent(slug)}`);
-    playersData.set(slug, r.ok ? await r.json() : { failed: true });
+    const r = await fetch(`/api/players?v=2&league=${encodeURIComponent(slug)}`);
+    const d = r.ok ? await r.json() : { failed: true };
+    if (d.champs) for (const p of d.players) p.champs = p.champs?.map(([id, games]) => ({ id, ...d.champs[id], games }));
+    playersData.set(slug, d);
   } catch { playersData.set(slug, { failed: true }); }
   if (prefs.view === "standings" && !route) render();
 }
@@ -1965,8 +1967,9 @@ function status() {
 let lastSig = "";
 async function load() {
   try {
-    const r = await fetch("/api/schedule");
+    const r = await fetch("/api/schedule?v=2");
     const d = await r.json();
+    for (const e of d.events) if (e.streams.set != null) e.streams.list = d.streamSets[e.streams.set];
     const sig = JSON.stringify(d.events.map((e) => [e.id, e.state, e.teams.map((t) => t.wins), e.currentGame, e.streams.source]));
     data = d;
     byId = new Map(d.events.map((e) => [e.id, e]));

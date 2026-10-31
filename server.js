@@ -761,6 +761,9 @@ app.use(["/api/profile", "/api/search", "/api/players", "/api/stats", "/api/cham
 app.use(["/api/pronos", "/api/push"], limit("write", 30));
 app.use("/img", limit("img", 600));
 
+// API : le navigateur revalide toujours (ETag → 304 si rien n'a changé) au lieu de deviner une durée de cache.
+app.use("/api", (req, res, next) => { res.set("Cache-Control", "no-cache"); next(); });
+
 app.get("/api/schedule", (req, res) => {
   const events = [...state.events.values()]
     .sort((a, b) => a.start.localeCompare(b.start))
@@ -768,6 +771,17 @@ app.get("/api/schedule", (req, res) => {
     .map((ev) => (ev.state === "completed" ? ev : { ...ev, ...context(ev), odds: odds(ev) }));
   const leagues = LEAGUES.map((s) => state.leagues.get(s)).filter(Boolean)
     .filter((l) => events.some((e) => e.league === l.slug));
+  // ?v=2 : les listes de streams (identiques pour tous les matchs d'une ligue, ~4 Ko chacune) sont envoyées
+  // une seule fois dans streamSets ; chaque match n'en garde que l'indice. Sans v=2 : ancien format (vieux onglets ouverts).
+  if (req.query.v === "2") {
+    const sets = [], index = new Map();
+    for (const ev of events) {
+      const key = JSON.stringify(ev.streams.list);
+      if (!index.has(key)) { index.set(key, sets.length); sets.push(ev.streams.list); }
+      ev.streams = { ...ev.streams, list: undefined, set: index.get(key) };
+    }
+    return res.json({ updatedAt: state.updatedAt, liveAt: state.liveAt, error: state.lastError, leagues, events, streamSets: sets });
+  }
   res.json({ updatedAt: state.updatedAt, liveAt: state.liveAt, error: state.lastError, leagues, events });
 });
 
@@ -2090,8 +2104,15 @@ const playersCache = new Map();
 app.get("/api/players", async (req, res) => {
   const slug = req.query.league;
   if (slug !== "all" && !LEAGUES.includes(slug)) return res.status(400).json({ error: "ligue inconnue" });
+  // ?v=2 : les champions (nom + URL d'image répétés ~1 500 fois) passent dans un dictionnaire commun.
+  const send = (data) => {
+    if (req.query.v !== "2") return res.json(data);
+    const champs = {};
+    const players = data.players.map((p) => ({ ...p, champs: p.champs?.map((c) => { champs[c.id] ||= { name: c.name, image: c.image }; return [c.id, c.games]; }) }));
+    res.json({ ...data, players, champs });
+  };
   const hit = playersCache.get(slug);
-  if (hit && Date.now() - hit.at < 10 * 60e3) return res.json(hit.data);
+  if (hit && Date.now() - hit.at < 10 * 60e3) return send(hit.data);
   try {
     const { tournament, games: picked } = await gamesOf(slug);
     const games = picked.sort((a, b) => a.start.localeCompare(b.start));
@@ -2104,7 +2125,7 @@ app.get("/api/players", async (req, res) => {
     const players = [...byPlayer].map(([id, rows]) => ({ id, name: rows[0].p.name, team: rows[0].t.code, role: rows[0].p.role, ...(photo.get(id) || {}), ...aggPlayer(rows) }));
     const data = { league: slug, tournament, games: games.length, matches: ids.size, players };
     if (!crawling) playersCache.set(slug, { at: Date.now(), data });
-    res.json(data);
+    send(data);
   } catch (err) {
     res.status(502).json({ error: String(err.message || err) });
   }
