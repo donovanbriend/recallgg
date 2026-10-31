@@ -1055,7 +1055,13 @@ function stageView(stage) {
       teams: m.teams.map((t) => ({ ...pubTeam(t), wins: t.result?.gameWins ?? null, outcome: t.result?.outcome || null })),
     }));
     if (sec.rankings?.length) {
-      return { name: sec.name, kind: "table", rows: sec.rankings.flatMap((r) => r.teams.map((t) => ({ rank: r.ordinal, ...pubTeam(t), w: t.record?.wins ?? 0, l: t.record?.losses ?? 0 }))) };
+      // Matchs restants avec la probabilité du modèle : le front simule la fin de saison (et les « et si… »).
+      const remaining = matches.filter((m) => m.state !== "completed" && m.teams.every((t) => t.code && t.code !== "TBD")).map((m) => {
+        const bestOf = state.events.get(m.id)?.bestOf || 1;
+        const p = odds({ teams: m.teams, bestOf });
+        return { id: m.id, a: m.teams[0].code, b: m.teams[1].code, p: p ?? 50, start: state.events.get(m.id)?.start || null };
+      });
+      return { name: sec.name, kind: "table", rows: sec.rankings.flatMap((r) => r.teams.map((t) => ({ rank: r.ordinal, ...pubTeam(t), w: t.record?.wins ?? 0, l: t.record?.losses ?? 0 }))), remaining };
     }
     if (/swiss|suisse/i.test(stage.slug + stage.name)) {
       // Pas de classement fourni pour le suisse : on compte victoires et défaites.
@@ -1422,7 +1428,7 @@ async function computePlay(g) {
   await pool(times, 4, async (t, k) => {
     const w = await gameWindow(g.id, isoTen(t)).catch(() => null);
     const f = w?.frames?.[0];
-    samples[k] = f ? { ts: Date.parse(f.rfc460Timestamp), gold: goldOf(f) } : null;
+    samples[k] = f ? { ts: Date.parse(f.rfc460Timestamp), gold: goldOf(f), diff: f.blueTeam.totalGold - f.redTeam.totalGold } : null;
   });
   const seen = samples.filter(Boolean);
   if (seen.length < times.length * 0.7) return null; // flux troué : on ne conclut rien
@@ -1443,15 +1449,19 @@ async function computePlay(g) {
     i = j;
   }
   const pausedS = pauses.reduce((n, [x, y]) => n + Math.max(0, y - x), 0);
-  return { play: Math.max(0, Math.round((end - zero) / 1000) - pausedS), pauses: pauses.map(([x, y]) => [x - Math.round(start / 1000), y - x]) };
+  // Courbe d'or : écart bleu − rouge à chaque minute de jeu (pauses sautées), jusqu'à 40 min.
+  const gc = [];
+  for (const x of samples) if (x && (!gc.length || x.gold !== gc.at(-1).g)) gc.push({ g: x.gold, d: x.diff });
+  return { gc: gc.slice(0, 40).map((x) => x.d), play: Math.max(0, Math.round((end - zero) / 1000) - pausedS), pauses: pauses.map(([x, y]) => [x - Math.round(start / 1000), y - x]) };
 }
 async function playAll() {
-  const todo = allGames().filter((g) => g.play === undefined).sort((a, b) => b.start.localeCompare(a.start)).slice(0, PLAY_BATCH);
+  const todo = allGames().filter((g) => g.play === undefined || g.gc === undefined).sort((a, b) => b.start.localeCompare(a.start)).slice(0, PLAY_BATCH);
   let n = 0;
   await pool(todo, 2, async (g) => {
     try {
       const r = await computePlay(g);
       g.play = r ? r.play : null; // null = pas mesurable, on garde dur
+      g.gc = r ? r.gc : null;
       if (r?.pauses.length) { g.pauses = r.pauses; log("info", "play", `${g.id} : ${r.pauses.length} pause(s), ${Math.round((g.dur - r.play) / 60)} min retirées`); }
     } catch (err) { log("warn", "play", `${g.id}: ${err.message || err}`); }
     if (++n % 30 === 0) saveJson(GAMES_FILE, state.games);
@@ -1629,6 +1639,20 @@ async function roleRanks(id, league, role) {
   return out;
 }
 
+// Affrontements directs de deux joueurs : les games où ils étaient dans des équipes opposées.
+app.get("/api/h2h/player", (req, res) => {
+  const a = resolvePlayer(String(req.query.a || "")), b = resolvePlayer(String(req.query.b || ""));
+  if (!a || !b || a === b) return res.status(400).json({ error: "joueurs invalides" });
+  const games = [];
+  for (const g of allGames()) {
+    let pa = null, pb = null, ta = null, tb = null;
+    for (const t of g.teams) for (const p of t.players) { if (p.id === a) { pa = p; ta = t; } if (p.id === b) { pb = p; tb = t; } }
+    if (!pa || !pb || ta === tb) continue;
+    games.push({ match: g.match, game: g.n, start: g.start, league: g.league, winA: g.winner === ta.code, a: { team: ta.code, champ: champion(pa.champ), k: pa.k, d: pa.d, a: pa.a, cs: pa.cs }, b: { team: tb.code, champ: champion(pb.champ), k: pb.k, d: pb.d, a: pb.a, cs: pb.cs } });
+  }
+  games.sort((x, y) => y.start.localeCompare(x.start));
+  res.json({ games: games.slice(0, 20), total: games.length, winsA: games.filter((g) => g.winA).length });
+});
 app.get("/api/profile/player/:key", async (req, res) => {
   const id = resolvePlayer(req.params.key);
   if (!id) return res.status(404).json({ error: "joueur inconnu" });
@@ -1670,6 +1694,34 @@ app.get("/api/profile/player/:key", async (req, res) => {
   });
 });
 
+// Classement mondial Elo (équipes actives : un match dans les 120 derniers jours) + courbes, et calibration du modèle.
+app.get("/api/power", (req, res) => {
+  const recentKeys = new Set([...state.lastMatch].filter(([, m]) => Date.now() - Date.parse(m.at) < 120 * 86400e3).map(([k]) => k));
+  const byKey = new Map(state.teams.map((t) => [teamKey(t), t]));
+  const rows = [...state.elo.ratings].filter(([k]) => recentKeys.has(k) && (state.elo.played.get(k) || 0) >= 8)
+    .sort((a, b) => b[1] - a[1]).slice(0, 60).map(([k, r], i) => {
+      const t = byKey.get(k), m = state.lastMatch.get(k), hist = state.elo.hist?.get(k) || [];
+      const ago = hist.filter(([d]) => Date.now() - Date.parse(d) > 30 * 86400e3).at(-1)?.[1] ?? hist[0]?.[1] ?? Math.round(r);
+      return { rank: i + 1, code: m?.code || k.split("|")[0].toUpperCase(), name: t?.name || k.split("|")[1], slug: t?.slug || null, image: t?.image || null,
+        league: m?.domestic || null, rating: Math.round(r), d30: Math.round(r) - ago, hist: hist.slice(-60) };
+    });
+  // Calibration : on range les pronostics du modèle par tranche de confiance, et on regarde ce qui s'est passé.
+  const bins = [[50, 60], [60, 70], [70, 80], [80, 90], [90, 101]].map(([a, b]) => ({ from: a, to: Math.min(b, 100), n: 0, good: 0, sum: 0 }));
+  const recent = [...state.elo.pre.values()].filter((x) => Date.now() - Date.parse(x.at) < 180 * 86400e3 && x.p !== 0.5);
+  for (const x of recent) {
+    const conf = Math.max(x.p, 1 - x.p) * 100;
+    const bin = bins.find((b) => conf >= b.from && conf < (b.to === 100 ? 101 : b.to));
+    bin.n++; bin.sum += conf; if ((x.p > 0.5 ? x.a : x.b) === x.winner) bin.good++;
+  }
+  // Fiabilité semaine par semaine (12 dernières semaines).
+  const weeks = [];
+  for (let w = 11; w >= 0; w--) {
+    const to = Date.now() - w * 7 * 86400e3, from = to - 7 * 86400e3;
+    const xs = recent.filter((x) => Date.parse(x.at) >= from && Date.parse(x.at) < to);
+    weeks.push({ from: new Date(from).toISOString().slice(0, 10), n: xs.length, good: xs.filter((x) => (x.p > 0.5 ? x.a : x.b) === x.winner).length });
+  }
+  res.json({ teams: rows, calibration: bins.map((b) => ({ from: b.from, to: b.to, n: b.n, good: b.good, expected: b.n ? Math.round(b.sum / b.n) : null })), weeks, acc: state.elo.acc, total: recent.length });
+});
 app.get("/api/profile/team/:key", (req, res) => {
   const team = resolveTeam(req.params.key);
   if (!team) return res.status(404).json({ error: "équipe inconnue" });
@@ -1687,6 +1739,17 @@ app.get("/api/profile/team/:key", (req, res) => {
     league: match?.domestic ? state.leagues.get(match.domestic)?.name : team.league, homeLeague: match?.domestic || null,
     elo: eloRank(key),
     eloHist: (state.elo.hist?.get(key) || []).slice(-80),
+    // Écart d'or moyen minute par minute (du point de vue de l'équipe), victoires et défaites séparées.
+    goldCurve: (() => {
+      const acc = Array.from({ length: 35 }, () => ({ all: [], win: [], loss: [] }));
+      for (const g of games) {
+        if (!g.gc) continue;
+        const t = g.teams.find((x) => x.code === team.code), sign = t.side === "blue" ? 1 : -1, win = g.winner === team.code;
+        g.gc.slice(0, 35).forEach((d, i) => { acc[i].all.push(d * sign); acc[i][win ? "win" : "loss"].push(d * sign); });
+      }
+      const avg = (xs) => (xs.length >= 3 ? Math.round(mean(xs)) : null);
+      return acc.map((x, i) => ({ m: i + 1, n: x.all.length, avg: avg(x.all), win: avg(x.win), loss: avg(x.loss) })).filter((x) => x.avg != null);
+    })(),
     // Games des 90 derniers jours, de la plus ancienne à la plus récente (graphiques).
     series: [...games].reverse().map((g) => {
       const t = g.teams.find((x) => x.code === team.code), o = g.teams.find((x) => x !== t);
@@ -2271,7 +2334,59 @@ function statsOf(games) {
     { key: "long", title: "Games les plus longues", unit: "minutes", list: gRec((g) => gdur(g), (g) => `${Math.floor(gdur(g) / 60)}:${String(gdur(g) % 60).padStart(2, "0")}`) },
     { key: "short", title: "Games les plus courtes", unit: "minutes", list: gRec((g) => -gdur(g), (g) => `${Math.floor(gdur(g) / 60)}:${String(gdur(g) % 60).padStart(2, "0")}`) },
   ];
-  return { games: n, withBans, champions, teams: teamList, trends, records };
+  // --- synergies : duos de champions d'une même équipe (bot/support, jungle/mid, top/jungle) ---
+  const PAIRS = [["bottom", "support", "Bot + support"], ["jungle", "mid", "Jungle + mid"], ["top", "jungle", "Top + jungle"]];
+  const duoMap = new Map();
+  for (const g of list) for (const t of g.teams) {
+    const by = Object.fromEntries(t.players.map((p) => [p.role, p.champ]));
+    for (const [r1, r2] of PAIRS) {
+      if (!by[r1] || !by[r2]) continue;
+      const k = `${r1}|${by[r1]}|${by[r2]}`;
+      const d = duoMap.get(k) || { pair: `${r1}+${r2}`, a: by[r1], b: by[r2], games: 0, wins: 0 };
+      d.games++; if (g.winner === t.code) d.wins++;
+      duoMap.set(k, d);
+    }
+  }
+  const duos = PAIRS.map(([r1, r2, label]) => ({
+    pair: `${r1}+${r2}`, label,
+    list: [...duoMap.values()].filter((d) => d.pair === `${r1}+${r2}` && d.games >= 3)
+      .sort((x, y) => y.games - x.games || y.wins / y.games - x.wins / x.games).slice(0, 12)
+      .map((d) => ({ a: champion(d.a), b: champion(d.b), games: d.games, wins: d.wins })),
+  }));
+  // --- draft : premier pick, picks à l'aveugle / en contre (Leaguepedia, games avec `pb`) ---
+  const fp = { n: 0, of: 0 }, fpChamps = new Map(), blindCounter = new Map(), slot = new Map();
+  for (const g of list) {
+    if (!g.pb) continue;
+    const picks = g.pb.filter((st) => !st.ban && st.c);
+    if (picks.length !== 10) continue;
+    const sideCode = Object.fromEntries(g.teams.map((t) => [t.side, t.code]));
+    const roleOf = new Map(g.teams.flatMap((t) => t.players.map((p) => [`${t.side}|${p.champ}`, p.role])));
+    const first = picks[0];
+    fp.of++; if (sideCode[first.side] === g.winner) fp.n++;
+    const f = fpChamps.get(first.c) || { n: 0, w: 0 }; f.n++; if (sideCode[first.side] === g.winner) f.w++; fpChamps.set(first.c, f);
+    picks.forEach((st, i) => {
+      const role = roleOf.get(`${st.side}|${st.c}`);
+      const win = sideCode[st.side] === g.winner;
+      const sl = slot.get(i) || { n: 0, w: 0 }; sl.n++; if (win) sl.w++; slot.set(i, sl);
+      if (!role) return;
+      const oppSide = st.side === "blue" ? "red" : "blue";
+      const j = picks.findIndex((x) => x.side === oppSide && roleOf.get(`${oppSide}|${x.c}`) === role);
+      if (j < 0) return;
+      const key = j < i ? "counter" : "blind"; // choisi après le vis-à-vis = en contre
+      const c = blindCounter.get(st.c) || { blind: { n: 0, w: 0 }, counter: { n: 0, w: 0 }, role };
+      c[key].n++; if (win) c[key].w++;
+      blindCounter.set(st.c, c);
+    });
+  }
+  const tot = [...blindCounter.values()].reduce((a, c) => ({ bn: a.bn + c.blind.n, bw: a.bw + c.blind.w, cn: a.cn + c.counter.n, cw: a.cw + c.counter.w }), { bn: 0, bw: 0, cn: 0, cw: 0 });
+  const draft = {
+    games: fp.of, firstPick: fp,
+    blind: { n: tot.bw, of: tot.bn }, counter: { n: tot.cw, of: tot.cn },
+    firstPickChamps: [...fpChamps].sort((a, b) => b[1].n - a[1].n).slice(0, 8).map(([id, x]) => ({ ...champion(id), n: x.n, wins: x.w })),
+    champs: [...blindCounter].filter(([, c]) => c.blind.n + c.counter.n >= 5).sort((a, b) => (b[1].blind.n + b[1].counter.n) - (a[1].blind.n + a[1].counter.n)).slice(0, 20)
+      .map(([id, c]) => ({ ...champion(id), role: c.role, blind: { n: c.blind.w, of: c.blind.n }, counter: { n: c.counter.w, of: c.counter.n } })),
+  };
+  return { games: n, withBans, champions, teams: teamList, trends, records, duos, draft };
 }
 app.get("/api/stats", async (req, res) => {
   const scope = req.query.league === "all" ? "all" : req.query.league;

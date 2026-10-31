@@ -457,6 +457,49 @@ async function loadStandings(slug) {
 }
 
 const fav = (code) => (prefs.favs.includes(code) ? " is-fav" : "");
+// Simulateur de fin de saison : Monte-Carlo sur les matchs restants (probabilités du modèle),
+// avec des « et si » : toucher une équipe force sa victoire dans ce match.
+const simForce = new Map(); // id de match → sigle forcé vainqueur
+function simulate(sec, runs = 4000) {
+  const codes = sec.rows.map((r) => r.code), n = codes.length;
+  const count = Object.fromEntries(codes.map((c) => [c, new Array(n).fill(0)]));
+  for (let k = 0; k < runs; k++) {
+    const w = Object.fromEntries(sec.rows.map((r) => [r.code, r.w + Math.random() * 0.01])); // bruit = départage aléatoire
+    for (const m of sec.remaining) {
+      const forced = simForce.get(m.id);
+      const winA = forced ? forced === m.a : Math.random() * 100 < m.p;
+      if (w[winA ? m.a : m.b] != null) w[winA ? m.a : m.b] += 1;
+    }
+    codes.slice().sort((x, y) => w[y] - w[x]).forEach((c, i) => count[c][i]++);
+  }
+  return Object.fromEntries(codes.map((c) => [c, count[c].map((x) => x / runs)]));
+}
+function simHtml(sec) {
+  if (!sec.remaining?.length || prefs.spoil) return "";
+  const res = simulate(sec), n = sec.rows.length;
+  const order = sec.rows.slice().sort((a, b) => res[b.code].reduce((s, p, i) => s + p * (n - i), 0) - res[a.code].reduce((s, p, i) => s + p * (n - i), 0));
+  const cell = (p) => `<td style="--p:${p}" title="${Math.round(p * 100)} %">${p >= 0.005 ? Math.round(p * 100) : ""}</td>`;
+  const match = (m) => {
+    const f = simForce.get(m.id);
+    const d = m.start ? new Date(m.start) : null;
+    return `<li><small>${d ? esc(fmtDayShort.format(d)) : ""}</small>
+      <button type="button" data-sim="${m.id}" data-sim-w="${esc(m.a)}" aria-pressed="${f === m.a}">${esc(m.a)} <i>${m.p} %</i></button>
+      <button type="button" data-sim="${m.id}" data-sim-w="${esc(m.b)}" aria-pressed="${f === m.b}"><i>${100 - m.p} %</i> ${esc(m.b)}</button></li>`;
+  };
+  return `<section class="sim"><h3 class="st-sec">Et si… simulation de fin de saison</h3>
+    <p class="mt-note">${sec.remaining.length} match${sec.remaining.length > 1 ? "s" : ""} restant${sec.remaining.length > 1 ? "s" : ""}, joués 4 000 fois avec les probabilités du modèle. Touche une équipe pour forcer sa victoire${simForce.size ? ` · <button type="button" class="linklike" data-sim-reset>tout remettre au modèle</button>` : ""}.</p>
+    <div class="tbl-wrap"><table class="sim-t"><thead><tr><th></th>${Array.from({ length: n }, (_, i) => `<th>${i + 1}<sup>${i ? "e" : "er"}</sup></th>`).join("")}</tr></thead>
+    <tbody>${order.map((r) => `<tr class="${fav(r.code)}"><th>${logo(r)}${esc(r.code)}</th>${res[r.code].map(cell).join("")}</tr>`).join("")}</tbody></table></div>
+    <ul class="sim-m">${sec.remaining.map(match).join("")}</ul></section>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-sim], [data-sim-reset]");
+  if (!b) return;
+  if (b.dataset.simReset != null) simForce.clear();
+  else if (simForce.get(b.dataset.sim) === b.dataset.simW) simForce.delete(b.dataset.sim);
+  else simForce.set(b.dataset.sim, b.dataset.simW);
+  const y = scrollY; render(); scrollTo(0, y);
+});
 function tableHtml(sec) {
   return `<ol class="st-table">${sec.rows.map((r) => `<li class="${fav(r.code)}${r.status ? " " + r.status : ""}">
     <span class="st-rank">${r.rank}</span>${logo(r)}<b>${esc(r.code)}</b><span class="st-name">${esc(r.name)}</span>
@@ -496,16 +539,16 @@ function standingsHtml() {
   if (!d.tournament || !d.stages.length) return `<div class="empty"><strong>Pas de classement pour ${esc(lname)}</strong><p>Aucune compétition commencée pour cette ligue.</p></div>`;
   if (prefs.spoil && !standingsReveal) return `<div class="empty"><strong>Classement masqué</strong><p>Le mode Sans spoil est actif : le classement révèle les résultats.</p><button class="btn" data-reveal>Afficher quand même</button></div>`;
   let h = `<h2 class="st-title">${esc(lname)} <span>${esc(d.tournament.label)}${d.tournament.ongoing ? "" : " · terminé"}</span></h2>`;
-  const tabs = [["teams", "Classement"], ["players", "Joueurs"], ["meta", "Champions"], ["tstats", "Équipes"], ["records", "Records"]];
+  const tabs = [["teams", "Classement"], ["players", "Joueurs"], ["meta", "Champions"], ["duos", "Synergies"], ["draft", "Draft"], ["tstats", "Équipes"], ["records", "Records"], ["power", "Mondial"]];
   h += `<div class="seg st-tabs" role="tablist" aria-label="Classement">${tabs.map(([k, l]) => `<button role="tab" data-stab="${k}" aria-selected="${prefs.standTab === k}">${l}</button>`).join("")}</div>`;
-  const statTab = { players: playersHtml, meta: metaHtml, tstats: teamStatsHtml, records: recordsHtml }[prefs.standTab];
-  if (statTab) return h + scopeHtml(lname, d.tournament.label) + statTab(d.league);
+  const statTab = { players: playersHtml, meta: metaHtml, duos: duosHtml, draft: draftStatsHtml, power: powerHtml, tstats: teamStatsHtml, records: recordsHtml }[prefs.standTab];
+  if (statTab) return h + (prefs.standTab === "power" ? "" : scopeHtml(lname, d.tournament.label)) + statTab(d.league);
   for (const st of d.stages) {
     h += `<h2 class="nt-day"><span>${esc(st.name)}</span></h2>`;
     for (const sec of st.sections) {
       if (sec.kind === "bracket" && sec.rounds.flat().every((m) => m.teams.every(isTbd))) { h += `<p class="ts-empty">Affiches pas encore connues.</p>`; continue; }
       if (st.sections.length > 1) h += `<h3 class="st-sec">${esc(sec.name)}</h3>`;
-      h += sec.kind === "bracket" ? bracketHtml(sec) : sec.kind === "swiss" && sec.tree?.length ? swissHtml(sec) + tableHtml(sec) : tableHtml(sec);
+      h += sec.kind === "bracket" ? bracketHtml(sec) : sec.kind === "swiss" && sec.tree?.length ? swissHtml(sec) + tableHtml(sec) : tableHtml(sec) + simHtml(sec);
     }
   }
   return h;
@@ -1221,6 +1264,60 @@ async function loadStats(key) {
   } catch { statsData.set(key, { failed: true }); }
   if (prefs.view === "standings" && !route) render();
 }
+// Classement mondial (Elo du modèle) + fiabilité du modèle.
+let powerData = null;
+function powerHtml() {
+  if (!powerData) { powerData = { loading: true }; fetch("/api/power").then((r) => r.json()).then((d) => { powerData = d; render(); }, () => { powerData = { failed: true }; render(); }); }
+  if (powerData.loading) return `<p class="tm-loading">Chargement du classement mondial…</p>`;
+  if (powerData.failed) return `<p class="ts-empty">Classement indisponible.</p>`;
+  const d = powerData;
+  const spark = (h) => {
+    if (h.length < 3) return "";
+    const vs = h.map((x) => x[1]), lo = Math.min(...vs), hi = Math.max(...vs) || lo + 1;
+    return `<svg class="pw-spark" viewBox="0 0 80 22" aria-hidden="true"><path d="${vs.map((v, i) => `${i ? "L" : "M"}${(i / (vs.length - 1)) * 80},${20 - ((v - lo) / Math.max(1, hi - lo)) * 18}`).join("")}"/></svg>`;
+  };
+  const rows = d.teams.map((t) => `<li${prefs.favs.includes(t.code) ? ` class="me"` : ""}>
+    <span class="pr-n">${t.rank}</span>${logo(t)}
+    <span class="pw-who"><b${t.slug ? ` data-plink="${esc(teamHref(t.slug))}"` : ""}>${esc(t.name)}</b><small>${esc(t.code)}${t.league ? ` · ${esc(leagueName(t.league))}` : ""}</small></span>
+    ${spark(t.hist)}<span class="pw-r"><b>${t.rating}</b><small class="${t.d30 > 0 ? "up" : t.d30 < 0 ? "down" : ""}">${prefs.spoil ? "" : t.d30 ? sgn(t.d30) + " / 30 j" : "="}</small></span></li>`).join("");
+  const cal = d.calibration.filter((b) => b.n);
+  const calib = prefs.spoil ? "" : `<figure class="chart"><figcaption><b>Le modèle est-il fiable ?</b><span>quand il annonce X %, le favori gagne-t-il X % du temps ? (${d.total} matchs, 6 mois)</span></figcaption>
+    <ul class="hbars calib">${cal.map((b) => `<li data-tip="${esc(`Confiance ${b.from}–${b.to} % (moyenne ${b.expected} %) : ${b.good}/${b.n} favoris ont gagné`)}"><span class="hb-name">${b.from}–${b.to} %</span><span class="hb-track"><i style="width:${pctOf(b.good, b.n)}%"></i><em style="left:${b.expected}%"></em></span><span class="hb-v">${pctOf(b.good, b.n)} % <small>${b.n}</small></span></li>`).join("")}</ul>
+    <p class="mt-note">La barre = réalité, le trait = ce que le modèle annonçait. Proches = modèle bien calibré.</p></figure>
+    <figure class="chart"><figcaption><b>Bons favoris, semaine par semaine</b><span>${d.acc ?? "–"} % sur 90 jours</span></figcaption>
+    <div class="colbars">${d.weeks.map((w) => `<div data-tip="${esc(`Semaine du ${fmtDayShort.format(new Date(w.from))} : ${w.good}/${w.n}`)}"><span>${w.n ? pctOf(w.good, w.n) : ""}</span><i style="height:${w.n ? pctOf(w.good, w.n) : 0}%"></i><small>${esc(fmtDayShort.format(new Date(w.from)).replace(/\.$/, ""))}</small></div>`).join("")}</div></figure>`;
+  return `<p class="mt-note">Elo du modèle, toutes ligues confondues : il monte quand on bat plus fort que soi. Équipes ayant joué depuis 4 mois.</p>
+    <div class="pg-charts">${calib}</div><ol class="pw-list">${rows}</ol>`;
+}
+// Synergies : duos de champions d'une même équipe, les plus joués, avec leur taux de victoire.
+function duosHtml(slug) {
+  const d = statsFor(slug);
+  if (!d) return `<p class="tm-loading">Chargement des synergies…</p>`;
+  if (!d.duos) return `<p class="ts-empty">Pas encore de données.</p>`;
+  const col = (p) => `<section class="rec duo"><h4>${esc(p.label)}</h4>${p.list.length ? `<ol>${p.list.map((x, i) => `<li>
+    <span class="pr-n">${i + 1}</span><span class="duo-ch">${champImg(x.a)}${champImg(x.b)}</span>
+    <span class="rec-who"><b>${esc(x.a.name)} + ${esc(x.b.name)}</b><small>${x.games} games</small></span>
+    <span class="rec-v">${prefs.spoil ? "" : `<b class="${x.wins / x.games >= 0.55 ? "good" : x.wins / x.games <= 0.45 ? "bad" : ""}">${pctOf(x.wins, x.games)} %</b>`}</span></li>`).join("")}</ol>` : `<p class="ts-empty">Aucun duo joué 3 fois.</p>`}</section>`;
+  return `<p class="mt-note">Les duos joués au moins 3 fois sur ${d.games} games, triés par nombre de games.</p><div class="recs">${d.duos.map(col).join("")}</div>`;
+}
+// Draft : valeur du premier pick, choisir à l'aveugle ou en contre (après son vis-à-vis).
+function draftStatsHtml(slug) {
+  const d = statsFor(slug);
+  if (!d) return `<p class="tm-loading">Chargement de l'analyse de draft…</p>`;
+  const x = d.draft;
+  if (!x?.games) return `<p class="ts-empty">Aucune draft complète disponible pour cette sélection.</p>`;
+  const bar = (l, v, tip) => `<li data-tip="${esc(tip)}"><span class="hb-name">${l}</span><span class="hb-track mid"><i style="width:${pctOf(v.n, v.of)}%"></i></span><span class="hb-v">${pctOf(v.n, v.of)} % <small>${v.of}</small></span></li>`;
+  const top = prefs.spoil ? "" : `<figure class="chart"><figcaption><b>Ordre de draft</b><span>taux de victoire</span></figcaption><ul class="hbars sides conv">
+    ${bar("Équipe au 1er pick", x.firstPick, `${x.firstPick.n} victoires sur ${x.firstPick.of} games`)}
+    ${bar("Pick à l'aveugle", x.blind, "champion choisi avant son vis-à-vis de lane")}
+    ${bar("Pick en contre", x.counter, "champion choisi après son vis-à-vis de lane")}</ul></figure>`;
+  const fp = `<figure class="chart"><figcaption><b>Premiers picks</b><span>champions pris en tout premier</span></figcaption><ul class="fp-list">${x.firstPickChamps.map((c) => `<li>${champImg(c)}<b>${esc(c.name)}</b><span>${c.n}×${prefs.spoil ? "" : ` · ${pctOf(c.wins, c.n)} %`}</span></li>`).join("")}</ul></figure>`;
+  const wr = (v) => (v.of ? `${pctOf(v.n, v.of)} % <small>${v.of}</small>` : "–");
+  const champs = `<h3>Aveugle ou en contre, champion par champion</h3><div class="tbl-wrap"><table class="st-table bc"><thead><tr><th>Champion</th><th>Poste</th><th>À l'aveugle</th><th>En contre</th></tr></thead><tbody>
+    ${x.champs.map((c) => `<tr><td class="bc-ch">${champImg(c)}<b>${esc(c.name)}</b></td><td>${esc(ROLE_FR[c.role] || "")}</td><td>${prefs.spoil ? `${c.blind.of}` : wr(c.blind)}</td><td>${prefs.spoil ? `${c.counter.of}` : wr(c.counter)}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<p class="mt-note">${x.games} drafts complètes (Leaguepedia). « En contre » : le champion est choisi après celui de son vis-à-vis de lane.</p>
+    <div class="pg-charts">${top}${fp}</div>${champs}`;
+}
 function statsFor(slug) {
   const key = scopeKey(slug);
   const d = statsData.get(key);
@@ -1444,11 +1541,75 @@ function teamChartsHtml(d) {
   const s = d.series || [];
   const sides = ["blue", "red"].map((side) => { const xs = s.filter((g) => g.side === side); return { side, games: xs.length, wins: xs.filter((g) => g.win).length }; });
   const form = s.length >= 4 ? gd15Html({ series: s }) : "";
-  return `${eloHtml(d)}${form}<div class="pg-charts">${sidesHtml({ sides })}${teamPoolHtml(d)}</div>${teamBansHtml(d)}`;
+  return `${eloHtml(d)}${goldCurveHtml(d)}${form}<div class="pg-charts">${sidesHtml({ sides })}${teamPoolHtml(d)}</div>${teamBansHtml(d)}`;
+}
+// Courbe d'or moyenne : écart minute par minute, toutes games, victoires et défaites.
+function goldCurveHtml(d) {
+  const c = d.goldCurve || [];
+  if (c.length < 10) return "";
+  const W = chartW(), H = 200, L = 48, T = 12, B = 22;
+  const vals = c.flatMap((p) => [p.avg, prefs.spoil ? null : p.win, prefs.spoil ? null : p.loss]).filter((v) => v != null);
+  const m = Math.max(1000, ...vals.map(Math.abs));
+  const lim = Math.ceil(m / 1000) * 1000;
+  const x = (min) => L + ((min - 1) / Math.max(1, c.at(-1).m - 1)) * (W - L - 12);
+  const y = (v) => T + (1 - (v + lim) / (2 * lim)) * (H - T - B);
+  const path = (k) => c.filter((p) => p[k] != null).map((p, i) => `${i ? "L" : "M"}${x(p.m).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
+  const at15 = c.find((p) => p.m === 15);
+  return `<figure class="chart"><figcaption><b>Courbe d'or moyenne</b><span>écart avec l'adversaire, minute par minute${at15 ? ` · ${sgn(at15.avg, fmtGold)} à 15 min` : ""}</span></figcaption>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Écart d'or moyen par minute">
+      ${[-lim, -lim / 2, 0, lim / 2, lim].map((v) => `<line x1="${L}" x2="${W - 12}" y1="${y(v)}" y2="${y(v)}" class="grid${v === 0 ? " zero" : ""}"/><text x="${L - 6}" y="${y(v) + 4}" class="lbl" text-anchor="end">${v === 0 ? "0" : sgn(v, fmtGold)}</text>`).join("")}
+      ${[5, 10, 15, 20, 25, 30].filter((mm) => mm <= c.at(-1).m).map((mm) => `<text x="${x(mm)}" y="${H - 4}" class="lbl" text-anchor="middle">${mm}′</text>`).join("")}
+      ${prefs.spoil ? "" : `<path d="${path("win")}" class="gc-win"/><path d="${path("loss")}" class="gc-loss"/>`}
+      <path d="${path("avg")}" class="avg"/>
+      ${c.map((p) => `<circle cx="${x(p.m).toFixed(1)}" cy="${y(p.avg).toFixed(1)}" r="6" class="hit" data-tip="${esc(`${p.m} min : ${sgn(p.avg, fmtGold)} en moyenne${prefs.spoil ? "" : ` · victoires ${sgn(p.win, fmtGold)} · défaites ${sgn(p.loss, fmtGold)}`} (${p.n} games)`)}"/>`).join("")}
+    </svg>${prefs.spoil ? "" : `<p class="mt-note"><i class="gc-k win"></i>victoires <i class="gc-k loss"></i>défaites <i class="gc-k avg"></i>moyenne</p>`}</figure>`;
 }
 
 // ---------- comparateur ----------
 let cmpSearch = { side: null, q: "", res: null };
+// Comparateur de joueurs : radar superposé (centiles de chacun dans sa ligue et son poste).
+function radarDuoHtml(pa, pb) {
+  const ra = pa.ranks, rb = pb.ranks;
+  if (!ra?.of || !rb?.of || ra.of < 4 || rb.of < 4) return "";
+  const axes = [["kda", "KDA"], ["kp", "Particip."], ["csm", "CS/min"], ["dmg", "Dégâts"], ["gpm", "Gold/min"], ["gd15", "Gold @15"], ["csd15", "CS @15"], ["wpm", "Vision"]].filter(([k]) => ra[k] && rb[k]);
+  if (axes.length < 5) return "";
+  const C = 130, R = 84, n = axes.length;
+  const pt = (i, v) => { const a = -Math.PI / 2 + (i / n) * 2 * Math.PI; return [C + Math.cos(a) * R * v, C + Math.sin(a) * R * v]; };
+  const pct = (r, k) => Math.max(0.04, 1 - (r[k] - 1) / (r.of - 1));
+  const poly = (r, cls, who) => `<polygon points="${axes.map(([k], i) => pt(i, pct(r, k)).map((v) => v.toFixed(1)).join(",")).join(" ")}" class="${cls}"/>` +
+    axes.map(([k, label], i) => { const [x, y] = pt(i, pct(r, k)); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" class="pt ${cls}" data-tip="${esc(`${who} · ${label} : ${r[k]}${r[k] === 1 ? "er" : "e"} sur ${r.of}`)}"/>`; }).join("");
+  return `<figure class="chart radar duo"><figcaption><b>Profils superposés</b><span><i class="lg-a"></i>${esc(pa.name)} <i class="lg-b"></i>${esc(pb.name)} · centiles dans leur ligue et leur poste</span></figcaption>
+    <svg viewBox="0 0 260 260" role="img" aria-label="Radars superposés">
+      ${[0.25, 0.5, 0.75, 1].map((v) => `<polygon points="${axes.map((_, i) => pt(i, v).join(",")).join(" ")}" class="ring"/>`).join("")}
+      ${axes.map((_, i) => `<line x1="${C}" y1="${C}" x2="${pt(i, 1)[0]}" y2="${pt(i, 1)[1]}" class="ring"/>`).join("")}
+      ${poly(ra, "area-a", pa.name)}${poly(rb, "area-b", pb.name)}
+      ${axes.map(([, label], i) => { const [lx, ly] = pt(i, 1.2); return `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="${Math.abs(lx - C) < 8 ? "middle" : lx > C ? "start" : "end"}" class="lbl">${label}</text>`; }).join("")}
+    </svg></figure>`;
+}
+// Champions joués par les deux : games et taux de victoire de chacun.
+function commonChampsHtml(pa, pb) {
+  const mb = new Map((pb.champions || []).map((c) => [c.id, c]));
+  const common = (pa.champions || []).filter((c) => mb.has(c.id)).map((c) => [c, mb.get(c.id)]).sort((x, y) => (y[0].games + y[1].games) - (x[0].games + x[1].games)).slice(0, 8);
+  if (!common.length) return `<p class="mt-note">Aucun champion joué par les deux.</p>`;
+  const wr = (c) => (prefs.spoil ? "" : ` · ${pctOf(c.wins, c.games)} %`);
+  return `<h3 class="cmp-h">Champions en commun</h3><ul class="cmp-common">${common.map(([a, b]) => `<li><span>${a.games} g${wr(a)} · KDA ${dec(a.kda)}</span>${champImg(a)}<span>${b.games} g${wr(b)} · KDA ${dec(b.kda)}</span></li>`).join("")}</ul>`;
+}
+// Affrontements directs (équipes opposées dans la même game).
+const h2hCache = new Map();
+function h2hHtml(pa, pb) {
+  const key = `${pa.id}|${pb.id}`;
+  const d = h2hCache.get(key);
+  if (!d) {
+    h2hCache.set(key, { loading: true });
+    fetch(`/api/h2h/player?a=${encodeURIComponent(pa.id)}&b=${encodeURIComponent(pb.id)}`).then((r) => r.json()).then((x) => { h2hCache.set(key, x); if (route) render(); }, () => h2hCache.set(key, { games: [], total: 0 }));
+    return `<h3 class="cmp-h">Face-à-face</h3><p class="tm-loading">Chargement…</p>`;
+  }
+  if (d.loading) return `<h3 class="cmp-h">Face-à-face</h3><p class="tm-loading">Chargement…</p>`;
+  if (!d.total) return `<h3 class="cmp-h">Face-à-face</h3><p class="mt-note">Jamais affrontés sur les 4 derniers mois.</p>`;
+  const kda = (x) => `${x.k}/${x.d}/${x.a}`;
+  return `<h3 class="cmp-h">Face-à-face <small>${d.total} game${d.total > 1 ? "s" : ""}${prefs.spoil ? "" : ` · ${esc(pa.name)} ${d.winsA}–${d.total - d.winsA} ${esc(pb.name)}`}</small></h3>
+    <ul class="cmp-h2h">${d.games.map((g) => `<li class="${prefs.spoil ? "" : g.winA ? "wa" : "wb"}"><span>${champImg(g.a.champ)}<b>${kda(g.a)}</b></span><small>${esc(fmtDayShort.format(new Date(g.start)))} · ${esc(g.a.team)}–${esc(g.b.team)} · G${g.game}</small><span><b>${kda(g.b)}</b>${champImg(g.b.champ)}</span></li>`).join("")}</ul>`;
+}
 function compareHtml() {
   const { type, a, b } = route;
   const kind = type;
@@ -1472,7 +1633,8 @@ function compareHtml() {
         ${cmpRow("Participation", x.kp, y.kp, pctFmt)}${cmpRow("CS / min", x.csm, y.csm)}${cmpRow("Part des dégâts", x.dmg, y.dmg, pctFmt)}
         ${cmpRow("Gold / min", x.gpm, y.gpm, (n) => (n == null ? "–" : String(n)))}${cmpRow("Gold @15 (écart)", x.gd15, y.gd15, goldFmt)}${cmpRow("CS @15 (écart)", x.csd15, y.csd15, sgnDec)}
         ${cmpRow("Wards / min", x.wpm, y.wpm, (n) => (n == null ? "–" : dec(n, 2)))}${cmpRow("Champions joués", x.pool, y.pool, String)}
-      </ul><div class="cmp-champs"><span>${x.champs.map((c) => champImg(c)).join("")}</span><small>Champions favoris</small><span>${y.champs.map((c) => champImg(c)).join("")}</span></div>`;
+      </ul><div class="cmp-champs"><span>${x.champs.map((c) => champImg(c)).join("")}</span><small>Champions favoris</small><span>${y.champs.map((c) => champImg(c)).join("")}</span></div>
+      ${radarDuoHtml(pa, pb)}${commonChampsHtml(pa, pb)}${h2hHtml(pa, pb)}`;
     } else {
       const x = pa.profile || {}, y = pb.profile || {};
       rows = `<ul class="pv-rows">
