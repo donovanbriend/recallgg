@@ -596,6 +596,28 @@ const savePush = () => saveJson(PUSH_FILE, state.push);
 // Pastille de l'icône : nombre de matchs en direct des équipes suivies.
 const liveFor = (favs) => [...state.events.values()].filter((e) => state.live.has(e.id) && e.teams.some((t) => favs.includes(t.code))).length;
 
+// Un abonné veut un match si une équipe suivie (non coupée) y joue, ou si sa ligue est suivie en entier.
+function wantsMatch(s, ev) {
+  const muted = s.muted || [];
+  return ev.teams.some((t) => s.favs.includes(t.code) && !muted.includes(t.code)) || (s.leagues || []).includes(ev.league);
+}
+// Semaine ISO (clé du récap du lundi).
+const isoWeek = (d) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - day); const y = new Date(Date.UTC(x.getUTCFullYear(), 0, 1)); return `${x.getUTCFullYear()}-W${Math.ceil(((x - y) / 86400e3 + 1) / 7)}`; };
+// Récap du lundi : résultats de la semaine passée pour les équipes / ligues de l'abonné.
+function digestFor(s) {
+  const since = Date.now() - 7 * 86400e3;
+  const list = [...state.completed.values(), ...[...state.events.values()].filter((e) => e.state === "completed")]
+    .filter((m, i, all) => Date.parse(m.start) > since && all.findIndex((x) => x.id === m.id) === i && wantsMatch(s, m))
+    .sort((a, b) => a.start.localeCompare(b.start));
+  if (!list.length) return null;
+  const line = (m) => `${m.teams[0].code} ${m.teams[0].wins ?? 0}–${m.teams[1].wins ?? 0} ${m.teams[1].code}`;
+  const up = [...state.events.values()].filter((e) => e.state === "unstarted" && wantsMatch(s, e) && Date.parse(e.start) - Date.now() < 7 * 86400e3).length;
+  return {
+    title: `Ta semaine LoL : ${list.length} match${list.length > 1 ? "s" : ""}`,
+    body: `${list.slice(-6).map(line).join(" · ")}${up ? ` — ${up} à venir cette semaine` : ""}`,
+    safe: `${list.length} match${list.length > 1 ? "s" : ""} joué${list.length > 1 ? "s" : ""} cette semaine, ${up} à venir. Résultats masqués (Sans spoil).`,
+  };
+}
 async function notifyAll() {
   const jobs = [];
   const now = Date.now();
@@ -604,22 +626,31 @@ async function notifyAll() {
     if (ev.teams.some((t) => !t.code || t.code === "TBD")) continue;
     const [a, b] = ev.teams;
     const league = state.leagues.get(ev.league)?.name || ev.league;
-    const codes = [a.code, b.code];
     const until = Date.parse(ev.start) - now;
     const main = ev.streams.list.find((x) => x.kind === "official");
+    const p = odds(raw);
+    const close = p != null && Math.abs(p - 50) <= 8 ? " · match serré" : "";
     if (ev.state === "unstarted" && until <= 15 * 60e3 && until > -10 * 60e3) {
-      const body = `${league}${ev.bestOf ? " · BO" + ev.bestOf : ""}${main ? " · sur " + main.label : ""}`;
-      jobs.push({ key: `before:${ev.id}`, kind: "before", codes, title: `${a.code} – ${b.code} dans ${Math.max(1, Math.round(until / 60e3))} min`, body, safe: body });
+      const body = `${league}${ev.bestOf ? " · BO" + ev.bestOf : ""}${main ? " · sur " + main.label : ""}${close}`;
+      jobs.push({ key: `before:${ev.id}`, kind: "before", ev, title: `${a.code} – ${b.code} dans ${Math.max(1, Math.round(until / 60e3))} min`, body, safe: body });
+    }
+    // Rappel de prono, une heure avant, seulement à ceux qui n'ont pas encore choisi.
+    if (ev.state === "unstarted" && until <= 65 * 60e3 && until > 40 * 60e3) {
+      jobs.push({ key: `prono:${ev.id}`, kind: "prono", ev, title: `Prono : ${a.code} – ${b.code} dans 1 h`, body: `Tu n'as pas encore pronostiqué ce match (${league}).`, safe: `Tu n'as pas encore pronostiqué ce match (${league}).`, url: "/pronos",
+        skip: (s) => !s.prono || !!state.pronos.picks[ev.id]?.[s.prono] });
     }
     if (ev.state === "inProgress" && ev.currentGame) {
-      jobs.push({ key: `game:${ev.id}:${ev.currentGame}`, kind: "games", codes, title: `Game ${ev.currentGame} : ${a.code} – ${b.code}`,
+      jobs.push({ key: `game:${ev.id}:${ev.currentGame}`, kind: "games", ev, title: `Game ${ev.currentGame} : ${a.code} – ${b.code}`,
         body: ev.currentGame > 1 ? `Série ${a.wins ?? 0}–${b.wins ?? 0} · ${league}` : `C'est parti · ${league}`, safe: `C'est parti · ${league}` });
     }
     if (ev.state === "completed" && now - Date.parse(ev.start) < 12 * 3600e3) {
-      jobs.push({ key: `end:${ev.id}`, kind: "end", codes, title: `${a.code} ${a.wins ?? 0}–${b.wins ?? 0} ${b.code}`, body: `Terminé · ${league}`,
+      jobs.push({ key: `end:${ev.id}`, kind: "end", ev, title: `${a.code} ${a.wins ?? 0}–${b.wins ?? 0} ${b.code}`, body: `Terminé · ${league}`,
         safeTitle: `${a.code} – ${b.code} terminé`, safe: `Résultat masqué (Sans spoil) · ${league}` });
     }
   }
+  // Récap du lundi, à partir de 10 h (heure de Paris, TZ du conteneur).
+  const d = new Date(now);
+  if (d.getDay() === 1 && d.getHours() >= 10) jobs.push({ key: `digest:${isoWeek(d)}`, kind: "digest", personal: digestFor, url: "/#resultats" });
   // Premier passage : on considère tout l'existant comme déjà envoyé (pas de rafale au démarrage).
   if (!state.push.boot) { for (const j of jobs) state.push.sent[j.key] = now; state.push.boot = true; savePush(); return; }
   let changed = false;
@@ -627,16 +658,19 @@ async function notifyAll() {
     if (state.push.sent[j.key]) continue;
     state.push.sent[j.key] = now; changed = true;
     for (const [endpoint, s] of Object.entries(state.push.subs)) {
-      if (!s.opts?.[j.kind] || !j.codes.some((c) => s.favs.includes(c))) continue;
-      const badge = liveFor(s.favs);
-      const payload = JSON.stringify({ title: s.spoil && j.safeTitle ? j.safeTitle : j.title, body: s.spoil ? j.safe : j.body, tag: j.key, url: "/#a-venir", badge });
+      if (!s.opts?.[j.kind]) continue;
+      if (j.ev && !wantsMatch(s, j.ev)) continue;
+      if (j.skip?.(s)) continue;
+      const msg = j.personal ? j.personal(s) : j;
+      if (!msg) continue;
+      const payload = JSON.stringify({ title: s.spoil && msg.safeTitle ? msg.safeTitle : msg.title, body: s.spoil ? msg.safe : msg.body, tag: j.key, url: j.url || (j.ev ? `/m/${j.ev.id}` : "/#a-venir"), badge: liveFor(s.favs) });
       webpush.sendNotification(s.sub, payload, { TTL: 900 }).catch((err) => {
         if (err.statusCode === 404 || err.statusCode === 410) { delete state.push.subs[endpoint]; savePush(); }
         else log("warn", "push", `${err.statusCode || err.message}`);
       });
     }
   }
-  for (const [k, at] of Object.entries(state.push.sent)) if (now - at > 3 * 86400e3) { delete state.push.sent[k]; changed = true; }
+  for (const [k, at] of Object.entries(state.push.sent)) if (now - at > 8 * 86400e3) { delete state.push.sent[k]; changed = true; }
   if (changed) savePush();
 }
 
@@ -736,7 +770,7 @@ app.use((req, res, next) => {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src https://player.twitch.tv https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   });
   if (req.secure) res.set("Strict-Transport-Security", "max-age=31536000");
@@ -1309,12 +1343,17 @@ function validPushEndpoint(endpoint) {
 }
 app.get("/api/push/key", (req, res) => res.json({ key: vapid.publicKey }));
 app.post("/api/push", (req, res) => {
-  const { sub, favs, opts, spoil } = req.body || {};
+  const { sub, favs, muted, leagues, opts, spoil, prono } = req.body || {};
   if (!validPushEndpoint(sub?.endpoint)) return res.status(400).json({ error: "abonnement invalide" });
   if (!state.push.subs[sub.endpoint] && Object.keys(state.push.subs).length >= 2000) return res.status(503).json({ error: "Trop d'abonnements" });
+  const list = (x, n) => (Array.isArray(x) ? x : []).map(String).slice(0, n);
+  // Rappel de prono : on lie l'abonnement au joueur seulement s'il prouve son code.
+  let pronoKey = null;
+  if (prono?.name && prono?.pin) { const a = authProno(prono, req.ip); if (!a.error) pronoKey = a.key; }
   state.push.subs[sub.endpoint] = {
-    sub, favs: (Array.isArray(favs) ? favs : []).map(String).slice(0, 50),
-    opts: { before: !!opts?.before, games: !!opts?.games, end: !!opts?.end }, spoil: !!spoil, at: new Date().toISOString(),
+    sub, favs: list(favs, 50), muted: list(muted, 50), leagues: list(leagues, 30).filter((l) => LEAGUES.includes(l)),
+    opts: Object.fromEntries(["before", "games", "end", "prono", "digest"].map((k) => [k, !!opts?.[k]])),
+    spoil: !!spoil, prono: pronoKey, at: new Date().toISOString(),
   };
   savePush();
   res.json({ ok: true });
@@ -1932,7 +1971,7 @@ app.get("/api/search", (req, res) => {
 // Une image toutes les 60 s depuis le début de la game (courbe de golds), complétée à chaque appel ;
 // le flux « details » donne objets, dégâts et wards de chaque joueur.
 const liveSeries = new Map(); // id de game → { zero, points: [[horloge, golds bleus, golds rouges, kills b, kills r, drakes b, drakes r, nashors b, nashors r]] }
-const point = (zero, f) => [Math.max(0, Math.round((Date.parse(f.rfc460Timestamp) - zero) / 1000)), f.blueTeam.totalGold, f.redTeam.totalGold, f.blueTeam.totalKills, f.redTeam.totalKills, f.blueTeam.dragons.length, f.redTeam.dragons.length, f.blueTeam.barons, f.redTeam.barons];
+const point = (zero, f) => [Math.max(0, Math.round((Date.parse(f.rfc460Timestamp) - zero) / 1000)), f.blueTeam.totalGold, f.redTeam.totalGold, f.blueTeam.totalKills, f.redTeam.totalKills, f.blueTeam.dragons.length, f.redTeam.dragons.length, f.blueTeam.barons, f.redTeam.barons, f.blueTeam.towers, f.redTeam.towers, f.blueTeam.inhibitors, f.redTeam.inhibitors];
 const centerCache = new Map();
 async function liveCenter(matchId) {
   const entry = state.live.get(matchId);

@@ -16,6 +16,8 @@ const prefs = {
   favOnly: store.get("favOnly", false),
   spoil: store.get("spoil", false),
   alerts: store.get("alerts", { before: true, games: false, end: true }),
+  alertMuted: store.get("alertMuted", []), // équipes suivies dont on ne veut pas d'alerte
+  alertLeagues: store.get("alertLeagues", []), // ligues suivies en entier pour les alertes
   standTab: store.get("standTab", "teams"), // Classements : équipes, joueurs ou champions
   playerSort: store.get("playerSort", "kda"),
   playerRole: store.get("playerRole", ""),
@@ -23,6 +25,7 @@ const prefs = {
   metaSort: store.get("metaSort", "presence"),
   metaRole: store.get("metaRole", ""),
   teamSort: store.get("teamSort", "wr"),
+  when: store.get("when", "all"), // À venir : tout, ou seulement le week-end
 };
 // Ligues cochées dans la vue courante (À venir et Résultats partagent le même filtre).
 const sel = () => (prefs.view === "teams" ? prefs.teamLeagues : prefs.leagues);
@@ -62,7 +65,9 @@ function countdown(ms) {
   const m = Math.floor(ms / 60e3), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
   if (d >= 1) return `dans ${d} j ${h} h`;
   if (h >= 1) return `dans ${h} h ${String(mm).padStart(2, "0")}`;
-  return `dans ${mm} min`;
+  // Dernière heure : à la seconde (le compteur tourne toutes les secondes).
+  const ss = Math.floor((ms % 60e3) / 1000);
+  return `dans ${mm}:${String(ss).padStart(2, "0")}`;
 }
 
 // ---------- couleurs d'équipe (teinte + saturation extraites du logo) ----------
@@ -215,6 +220,9 @@ function emptyHtml() {
 
 // Probabilité du modèle (Elo) : « G2 58 % ».
 const oddsText = (ev) => (ev.odds == null ? "" : ev.odds >= 50 ? `${codeOf(ev.teams[0])} ${ev.odds} %` : `${codeOf(ev.teams[1])} ${100 - ev.odds} %`);
+// Match serré : le modèle ne donne pas plus de 58 % au favori.
+const isClose = (ev) => ev.state === "unstarted" && ev.odds != null && Math.abs(ev.odds - 50) <= 8;
+const closeTag = (ev) => (isClose(ev) ? `<span class="close-tag" title="Le modèle hésite : à regarder">Serré</span>` : "");
 const canPreview = (ev) => ev.state !== "completed" && !ev.teams.some(isTbd);
 const previewBtn = (ev) => (canPreview(ev) ? `<button class="btn ghost pv-btn" data-preview="${ev.id}">Face-à-face</button>` : "");
 
@@ -233,10 +241,10 @@ function poster(ev) {
       <h3 class="${lost(ev, 1) ? "lost" : ""}">${esc(codeOf(ev.teams[1]))}${star(ev.teams[1])}</h3>
     </div>
     ${contextHtml(ev)}
-    ${ev.odds != null && ev.state === "unstarted" ? `<p class="af-odds">Le modèle voit <b>${esc(oddsText(ev))}</b><i style="--p:${ev.odds}%"></i></p>` : ""}
+    ${ev.odds != null && ev.state === "unstarted" ? `<p class="af-odds">${isClose(ev) ? "Match serré · " : ""}Le modèle voit <b>${esc(oddsText(ev))}</b><i style="--p:${ev.odds}%"></i></p>` : ""}
     ${ev.state === "inProgress" ? `<div class="af-live" data-live="${ev.id}">${liveHtml(ev)}</div>` : ""}
     <footer>
-      <div class="af-when">${ev.state === "inProgress" ? `<b><i class="dot"></i>En direct</b><span>${ev.currentGame ? "Game " + ev.currentGame : ""}</span>` : `<b>${esc(cap(fmtWd.format(d)))} ${d.getDate()}</b><span>${fmtHour.format(d)}${ev.bestOf ? " · BO" + ev.bestOf : ""}</span>`}</div>
+      <div class="af-when">${ev.state === "inProgress" ? `<b><i class="dot"></i>En direct</b><span>${ev.currentGame ? "Game " + ev.currentGame : ""}</span>` : `<b>${esc(cap(fmtWd.format(d)))} ${d.getDate()}</b><span>${fmtHour.format(d)}${ev.bestOf ? " · BO" + ev.bestOf : ""}</span>${Date.parse(ev.start) - Date.now() < 86400e3 ? `<span class="cd af-cd" data-start="${ev.start}">${countdown(Date.parse(ev.start) - Date.now())}</span>` : ""}`}</div>
       <div class="watch">${watchHtml(ev, { label: false })}${previewBtn(ev)}</div>
     </footer>
   </article>`;
@@ -294,12 +302,46 @@ function todayHtml(events) {
     <div class="td-list">${list.map(chip).join("")}</div></section>`;
 }
 
+// Week-end : du vendredi 0 h au dimanche soir (ou de maintenant si on y est déjà).
+function weekendRange(now = new Date()) {
+  const day = now.getDay(); // 0 = dimanche
+  const fri = startOfDay(now);
+  fri.setDate(fri.getDate() + (day === 0 ? -2 : day >= 5 ? 5 - day : 5 - day));
+  const end = new Date(fri); end.setDate(end.getDate() + 2); end.setHours(23, 59, 59, 999);
+  return [fri.getTime(), end.getTime()];
+}
+const BIG_STAGE = /final|playoff|demi|semi|quart|quarter|knockout|élimination|bracket/i;
+// Intérêt d'un match pour « À ne pas manquer » : tes équipes, l'international, les phases finales, les matchs serrés.
+const interest = (ev) => (isFav(ev) ? 4 : 0) + (INTERNATIONAL.includes(ev.league) ? 2 : 0) + (BIG_STAGE.test(ev.block || "") ? 2 : 0) + (isClose(ev) ? 2 : 0) + (ev.bestOf >= 5 ? 1 : 0);
+function whenHtml() {
+  const b = (k, l) => `<button type="button" data-when="${k}" aria-pressed="${prefs.when === k}">${l}</button>`;
+  return `<div class="when-seg" role="group" aria-label="Période">${b("all", "Tout")}${b("weekend", "Ce week-end")}</div>`;
+}
+function weekendHtml(events) {
+  const must = events.filter((e) => e.state !== "completed" && !bothTbd(e) && interest(e) >= 2).sort((a, b) => interest(b) - interest(a) || a.start.localeCompare(b.start)).slice(0, 4);
+  if (!must.length) return "";
+  const why = (e) => [isFav(e) && "ton équipe", INTERNATIONAL.includes(e.league) && "international", BIG_STAGE.test(e.block || "") && (e.block || "").toLowerCase(), isClose(e) && "serré"].filter(Boolean).join(" · ");
+  return `<section class="must"><h2>À ne pas manquer</h2><div class="td-list">${must.map((e) => `<button class="td-m${isFav(e) ? " mine" : ""}" data-goto="${e.id}">
+    <time>${esc(cap(fmtWdShort.format(new Date(e.start))))} ${fmtHour.format(new Date(e.start))}</time>
+    <span>${logo(e.teams[0])}<b>${esc(codeOf(e.teams[0]))}</b><i>–</i><b>${esc(codeOf(e.teams[1]))}</b>${logo(e.teams[1])}</span><small>${esc(why(e))}</small></button>`).join("")}</div></section>`;
+}
+// Plusieurs matchs en même temps : un lien vers /multi avec le stream principal (VF d'abord) de chacun.
+function multiBtn(evs) {
+  const pick = (ev) => {
+    const off = ev.streams.list.filter((x) => x.kind === "official" && /^(twitch|youtube)$/.test(x.provider));
+    const m = off.find((x) => x.locale === "fr-FR") || off[0];
+    return m ? `${m.provider}:${m.channel}|${ev.teams[0].code}–${ev.teams[1].code}` : null;
+  };
+  const s = evs.slice(0, 4).map(pick).filter(Boolean);
+  return s.length >= 2 ? `<a class="btn multi-btn" href="/multi?s=${encodeURIComponent(s.join(","))}" target="_blank" rel="noopener">▦ Regarder les ${s.length} matchs côte à côte</a>` : "";
+}
 function renderNuit(events) {
   const { live, next, list, favNext } = split(events);
-  let h = prefs.view === "results" ? recapHtml(events) : todayHtml(events);
+  let h = prefs.view === "results" ? recapHtml(events) : prefs.when === "weekend" ? whenHtml() + weekendHtml(events) : todayHtml(events) + whenHtml();
   const heroes = [...live, ...(next ? [next] : [])];
   if (heroes.length) {
     h += `<section class="nt-hero">`;
+    if (live.length >= 2) h += multiBtn(live);
     for (const ev of heroes) {
       const kicker = ev.state === "inProgress" ? '<i class="dot"></i>En direct'
         : `${favNext ? "Ton équipe joue" : "Prochain match"} — <span class="cd" data-start="${ev.start}">${countdown(Date.parse(ev.start) - Date.now())}</span>`;
@@ -318,7 +360,7 @@ function renderNuit(events) {
         <time>${fmtHour.format(new Date(ev.start))}</time>
         <i class="nt-node" aria-hidden="true"></i>
         <div class="nt-main">
-          <span class="nt-tag">${esc(leagueName(ev.league))}</span>
+          <span class="nt-tag">${esc(leagueName(ev.league))}${closeTag(ev)}</span>
           <span class="nt-m">
             <span class="${lost(ev, 0) ? "lost" : ""}">${logo(ev.teams[0])}<b>${esc(codeOf(ev.teams[0]))}</b></span>
             <em>${s ? esc(s) : "vs"}</em>
@@ -638,6 +680,7 @@ async function loginProno() {
   if (!r.ok) { $("#prErr").textContent = d.error; return; }
   pronoUser = { name: d.name, pin };
   store.set("prono", pronoUser);
+  syncPush(); // lie les rappels de prono à ce joueur
   await loadPronos();
   renderPronos();
 }
@@ -665,7 +708,7 @@ async function currentSub() {
 async function syncPush() {
   const sub = await currentSub().catch(() => null);
   if (!sub) return;
-  await fetch("/api/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sub, favs: prefs.favs, opts: prefs.alerts, spoil: prefs.spoil }) }).catch(() => {});
+  await fetch("/api/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sub, favs: prefs.favs, muted: prefs.alertMuted, leagues: prefs.alertLeagues, opts: prefs.alerts, spoil: prefs.spoil, prono: pronoUser }) }).catch(() => {});
 }
 async function openAlerts() {
   $("#alertDialog").showModal();
@@ -680,14 +723,33 @@ async function renderAlerts(msg = "") {
     return;
   }
   const sub = await currentSub().catch(() => null);
-  const opt = (k, label) => `<label class="al-opt"><input type="checkbox" data-alert="${k}" ${prefs.alerts[k] ? "checked" : ""}><span>${label}</span></label>`;
+  const opt = (k, label, hint = "") => `<label class="al-opt"><input type="checkbox" data-alert="${k}" ${prefs.alerts[k] ? "checked" : ""}><span>${label}${hint ? `<small>${hint}</small>` : ""}</span></label>`;
+  const anything = prefs.favs.length || prefs.alertLeagues.length;
+  const teamChip = (c) => `<button type="button" class="al-chip" data-al-team="${esc(c)}" aria-pressed="${!prefs.alertMuted.includes(c)}">${esc(c)}</button>`;
+  const leagueChip = (l) => `<button type="button" class="al-chip lg" data-al-league="${esc(l.slug)}" aria-pressed="${prefs.alertLeagues.includes(l.slug)}">${esc(l.name)}</button>`;
   box.innerHTML = `<h2>Alertes</h2>
-    <p>Pour les équipes suivies (étoile)${prefs.favs.length ? ` : <b>${prefs.favs.map(esc).join(", ")}</b>` : ""}. ${prefs.spoil ? "Le mode Sans spoil est actif : les alertes ne donneront aucun score." : ""}</p>
-    ${prefs.favs.length ? "" : `<p class="pr-err">Suis d'abord au moins une équipe avec l'étoile.</p>`}
-    <div class="al-opts">${opt("before", "15 min avant le match")}${opt("games", "Début de chaque game")}${opt("end", "Fin du match et score")}</div>
-    <div class="al-actions">${sub ? `<button type="button" class="btn" id="alTest">Envoyer un test</button><button type="button" class="btn ghost" id="alOff">Couper les alertes</button>` : `<button type="button" class="btn primary" id="alOn" ${prefs.favs.length ? "" : "disabled"}>Activer les alertes</button>`}</div>
+    ${prefs.spoil ? `<p>Le mode Sans spoil est actif : les alertes ne donneront aucun score.</p>` : ""}
+    <h3 class="al-h">Équipes suivies</h3>
+    ${prefs.favs.length ? `<div class="al-chips">${prefs.favs.map(teamChip).join("")}</div><p class="al-hint">Touche une équipe pour couper ses alertes sans la retirer de tes favoris.</p>` : `<p class="al-hint">Aucune équipe suivie : ajoute-en avec l'étoile, ou suis une ligue entière ci-dessous.</p>`}
+    <h3 class="al-h">Ligues entières</h3>
+    <div class="al-chips">${data.leagues.map(leagueChip).join("")}</div>
+    <h3 class="al-h">Quand ?</h3>
+    <div class="al-opts">${opt("before", "15 min avant le match", "avec « match serré » quand le modèle hésite")}${opt("games", "Début de chaque game")}${opt("end", "Fin du match et score")}
+      ${opt("prono", "Rappel de prono 1 h avant", pronoUser ? `si tu n'as pas encore pronostiqué (${esc(pronoUser.name)})` : "connecte-toi d'abord aux pronos")}
+      ${opt("digest", "Récap du lundi", "les résultats de la semaine de tes équipes")}</div>
+    <div class="al-actions">${sub ? `<button type="button" class="btn" id="alTest">Envoyer un test</button><button type="button" class="btn ghost" id="alOff">Couper les alertes</button>` : `<button type="button" class="btn primary" id="alOn" ${anything ? "" : "disabled"}>Activer les alertes</button>`}</div>
     <p class="al-msg">${esc(msg)}</p>`;
   $$("[data-alert]", box).forEach((c) => c.addEventListener("change", () => { prefs.alerts[c.dataset.alert] = c.checked; save(); syncPush(); }));
+  $$("[data-al-team]", box).forEach((b) => b.addEventListener("click", () => {
+    const c = b.dataset.alTeam;
+    prefs.alertMuted = prefs.alertMuted.includes(c) ? prefs.alertMuted.filter((x) => x !== c) : [...prefs.alertMuted, c];
+    save(); syncPush(); b.setAttribute("aria-pressed", String(!prefs.alertMuted.includes(c)));
+  }));
+  $$("[data-al-league]", box).forEach((b) => b.addEventListener("click", () => {
+    const l = b.dataset.alLeague;
+    prefs.alertLeagues = prefs.alertLeagues.includes(l) ? prefs.alertLeagues.filter((x) => x !== l) : [...prefs.alertLeagues, l];
+    save(); syncPush(); renderAlerts();
+  }));
   $("#alOn")?.addEventListener("click", async () => {
     try {
       if ((await Notification.requestPermission()) !== "granted") return renderAlerts("Notifications refusées : autorise-les dans les réglages du téléphone.");
@@ -1498,6 +1560,19 @@ async function paintCenter() {
     if (p[7] > q[7]) moments.push({ t: p[0], side: "blue", kind: "baron" });
     if (p[8] > q[8]) moments.push({ t: p[0], side: "red", kind: "baron" });
   });
+  // Fil du match : premiers sang / tour, drakes, nashors, inhibiteurs, escarmouches (≥ 3 kills d'un échantillon à l'autre).
+  const feed = [];
+  const side = (i) => (i % 2 ? d.red : d.blue);
+  d.points.forEach((p, i) => {
+    const q = d.points[i - 1];
+    if (!q) return;
+    const k = (p[3] - q[3]) + (p[4] - q[4]);
+    if (q[3] + q[4] === 0 && k > 0) feed.push({ t: p[0], code: p[3] > 0 ? d.blue : d.red, label: "Premier sang" });
+    else if (k >= 3) feed.push({ t: p[0], code: p[3] - q[3] > p[4] - q[4] ? d.blue : p[3] - q[3] < p[4] - q[4] ? d.red : null, label: `Escarmouche (${p[3] - q[3]}–${p[4] - q[4]})` });
+    if (p[9] != null && q[9] + q[10] === 0 && p[9] + p[10] > 0) feed.push({ t: p[0], code: p[9] > 0 ? d.blue : d.red, label: "Première tour" });
+    for (const [j, label] of [[5, "Drake"], [7, "Nashor"], [11, "Inhibiteur"]]) for (const o of [0, 1]) if (p[j + o] != null && p[j + o] > q[j + o]) feed.push({ t: p[0], code: side(o), label });
+  });
+  const feedHtml = feed.length ? `<h4 class="lc-fh">Fil du match</h4><ol class="lc-feed">${feed.slice(-12).reverse().map((m) => `<li><time>${fmtClock(m.t)}</time><b class="${m.code === d.blue ? "blue" : m.code === d.red ? "red" : ""}">${esc(m.code || "—")}</b><span>${esc(m.label)}</span></li>`).join("")}</ol>` : "";
   const diff = a.gold - b.gold;
   const obj = (t) => `<span class="lc-obj ${t.side}"><b>${esc(t.code)}</b><span>${t.towers} tours</span><span>${t.dragons.length ? t.dragons.map((x) => `<i class="drk ${x}" title="${esc(DRAKE_FR[x] || x)}"></i>`).join("") : "0 drake"}</span><span>${t.barons} nashor${t.barons > 1 ? "s" : ""}</span><span>${t.inhibitors} inhib${t.inhibitors > 1 ? "s" : ""}</span></span>`;
   const player = (p) => `<li>
@@ -1514,6 +1589,7 @@ async function paintCenter() {
     <p class="lc-sub"><i class="dot"></i>${ev?.bestOf > 1 ? `Série ${wins(a.code)}–${wins(b.code)} · ` : ""}Game ${d.game} · ${fmtClock(d.clock)}${d.state === "paused" ? " · pause" : ""} · ${diff === 0 ? "golds à égalité" : `${esc(diff > 0 ? a.code : b.code)} +${fmtGold(Math.abs(diff))} golds`}</p>
     ${goldChart({ points: d.points, moments, blue: d.blue, red: d.red, gameId: "live" + d.gameId })}
     <div class="lc-objs">${obj(a)}${obj(b)}</div>
+    ${feedHtml}
     ${team(a)}${team(b)}
     <p class="mt-note">Flux officiel, environ une minute de décalage avec le stream. Mise à jour toutes les 10 s.</p>`;
 }
@@ -1557,7 +1633,12 @@ function render() {
     app.innerHTML = standingsHtml();
     return;
   }
-  app.innerHTML = renderNuit(data.events.filter(visible));
+  let evs = data.events.filter(visible);
+  if (prefs.view === "upcoming" && prefs.when === "weekend") {
+    const [a, b] = weekendRange();
+    evs = evs.filter((e) => e.state === "inProgress" || (Date.parse(e.start) >= a && Date.parse(e.start) <= b));
+  }
+  app.innerHTML = renderNuit(evs);
   colorize(app);
 }
 
@@ -1998,6 +2079,12 @@ document.addEventListener("input", (e) => {
   paintTeams($("#teamList"));
 });
 
+document.addEventListener("click", (e) => {
+  const w = e.target.closest?.("[data-when]");
+  if (!w) return;
+  prefs.when = w.dataset.when; save(); render();
+});
+
 // Photo de joueur introuvable : on la masque (pas d'onerror en ligne, la CSP l'interdit).
 document.addEventListener("error", (e) => { if (e.target.matches?.(".tm-ph, .pr-ph")) e.target.style.visibility = "hidden"; }, true);
 
@@ -2008,6 +2095,10 @@ setInterval(load, 30e3);
 setInterval(pollLive, 15e3);
 // Installable sur l'écran d'accueil + ouverture hors ligne.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+// Compteurs à la seconde ; à l'heure du match, on recharge toutes les 10 s jusqu'à ce qu'il passe en direct.
+let lastLoad = 0;
 setInterval(() => {
-  $$(".cd").forEach((c) => (c.textContent = countdown(Date.parse(c.dataset.start) - Date.now())));
+  let due = false;
+  $$(".cd").forEach((c) => { const ms = Date.parse(c.dataset.start) - Date.now(); c.textContent = countdown(ms); if (ms <= 0 && ms > -30 * 60e3) due = true; });
+  if (due && Date.now() - lastLoad > 10e3) { lastLoad = Date.now(); load(); }
 }, 1000);
