@@ -197,11 +197,21 @@ async function refreshLineups() {
         if (!cur.at || e.startTime > cur.at) Object.assign(cur, { at: e.startTime, id: e.match.id, code: t.code });
         if (domestic) {
           cur.counts = cur.counts || {};
-          cur.counts[slug] = (cur.counts[slug] || 0) + 1;
+          // Les matchs des 4 derniers mois comptent triple : une académie promue bascule vite dans sa nouvelle ligue.
+          cur.counts[slug] = (cur.counts[slug] || 0) + (Date.now() - Date.parse(e.startTime) < 120 * 86400e3 ? 3 : 1);
           cur.domestic = Object.keys(cur.counts).reduce((a, b) => (cur.counts[b] > cur.counts[a] ? b : a));
         }
         last.set(k, cur);
       }
+    }
+  }
+  // Corrections manuelles : config/team-leagues.json = { "KCB": "lfl", "slug-equipe": "lec" } (sigle ou slug).
+  const fix = Object.fromEntries(Object.entries(config("team-leagues.json")).map(([k, v]) => [k.toLowerCase(), v]));
+  if (Object.keys(fix).length) {
+    const slugByKey = new Map(state.teams.map((t) => [teamKey(t), t.slug]));
+    for (const [k, cur] of last) {
+      const forced = fix[slugByKey.get(k)] || fix[cur.code?.toLowerCase()];
+      if (forced && LEAGUES.includes(forced)) cur.domestic = forced;
     }
   }
   state.lastMatch = last;
@@ -1146,7 +1156,7 @@ app.get("/api/player/:id", (req, res) => {
     if (!t) continue;
     const p = t.players.find((x) => x.id === id);
     const opp = g.teams.find((x) => x !== t);
-    rows.push({ match: g.match, game: g.n, start: g.start, league: g.league, dur: g.dur, team: t.code, opp: opp.code, win: g.winner === t.code, role: p.role, k: p.k, d: p.d, a: p.a, cs: p.cs, champ: champion(p.champ) });
+    rows.push({ match: g.match, game: g.n, start: g.start, league: g.league, dur: gdur(g), team: t.code, opp: opp.code, win: g.winner === t.code, role: p.role, k: p.k, d: p.d, a: p.a, cs: p.cs, champ: champion(p.champ) });
   }
   rows.sort((a, b) => b.start.localeCompare(a.start));
   const pool = new Map();
@@ -1345,6 +1355,59 @@ async function enrichGame(sum) {
     if (f15) t.g15 = f15[t.side === "blue" ? "blueTeam" : "redTeam"].totalGold;
   }
 }
+// Durée de jeu réelle (horloge du jeu) : sans l'écran de chargement ni les pauses (KC–CFO : 72 min au mur).
+// Une image par minute ; deux images d'affilée aux golds identiques = pause (le revenu passif ne s'arrête jamais),
+// bornes affinées à 10 s près. ~35 appels par game, d'où une reprise progressive (PLAY_BATCH par passage).
+const PLAY_BATCH = 150;
+const goldOf = (f) => f.blueTeam.totalGold + f.redTeam.totalGold;
+async function computePlay(g) {
+  const start = Date.parse(g.start), end = start + g.dur * 1000;
+  const zero = await spawnTime(g.id, start);
+  const samples = [];
+  const times = [];
+  for (let t = zero + 60e3; t < end - 20e3; t += 60e3) times.push(t);
+  await pool(times, 4, async (t, k) => {
+    const w = await gameWindow(g.id, isoTen(t)).catch(() => null);
+    const f = w?.frames?.[0];
+    samples[k] = f ? { ts: Date.parse(f.rfc460Timestamp), gold: goldOf(f) } : null;
+  });
+  const seen = samples.filter(Boolean);
+  if (seen.length < times.length * 0.7) return null; // flux troué : on ne conclut rien
+  const pauses = [];
+  for (let i = 1; i < seen.length; i++) {
+    if (seen[i].gold !== seen[i - 1].gold) continue;
+    let j = i; while (j + 1 < seen.length && seen[j + 1].gold === seen[i].gold) j++;
+    const frozen = seen[i].gold;
+    const a = await pinpoint(g.id, seen[i - 1].ts - 60e3, seen[i - 1].ts, (f) => goldOf(f) === frozen);
+    const b = await pinpoint(g.id, seen[j].ts, seen[j].ts + 60e3, (f) => goldOf(f) !== frozen);
+    const from = Math.max(zero, a.frame ? a.ts : seen[i - 1].ts), to = b.ts;
+    // Moins de 15 s : deux images identiques par hasard (trou du flux), pas une pause.
+    if (to - from >= 15e3) {
+      const last = pauses.at(-1);
+      if (last && from / 1000 - last[1] < 30) last[1] = Math.round(to / 1000); // morceaux d'une même pause
+      else pauses.push([Math.round(from / 1000), Math.round(to / 1000)]);
+    }
+    i = j;
+  }
+  const pausedS = pauses.reduce((n, [x, y]) => n + Math.max(0, y - x), 0);
+  return { play: Math.max(0, Math.round((end - zero) / 1000) - pausedS), pauses: pauses.map(([x, y]) => [x - Math.round(start / 1000), y - x]) };
+}
+async function playAll() {
+  const todo = allGames().filter((g) => g.play === undefined).sort((a, b) => b.start.localeCompare(a.start)).slice(0, PLAY_BATCH);
+  let n = 0;
+  await pool(todo, 2, async (g) => {
+    try {
+      const r = await computePlay(g);
+      g.play = r ? r.play : null; // null = pas mesurable, on garde dur
+      if (r?.pauses.length) { g.pauses = r.pauses; log("info", "play", `${g.id} : ${r.pauses.length} pause(s), ${Math.round((g.dur - r.play) / 60)} min retirées`); }
+    } catch (err) { log("warn", "play", `${g.id}: ${err.message || err}`); }
+    if (++n % 30 === 0) saveJson(GAMES_FILE, state.games);
+  });
+  if (todo.length) { saveJson(GAMES_FILE, state.games); playersCache.clear(); statsCache.clear(); }
+}
+// Durée à utiliser pour toute stat « par minute » ou « durée de game ».
+const gdur = (g) => g.play || g.dur;
+
 let enriching = false;
 async function enrichAll() {
   if (enriching) return;
@@ -1386,10 +1449,10 @@ const round = (n, d = 1) => (n == null ? null : +n.toFixed(d));
 // Stats agrégées d'un joueur sur un lot de games (mêmes noms que le classement des joueurs).
 function aggPlayer(rows) {
   const sum = (f) => rows.reduce((n, r) => n + f(r), 0);
-  const k = sum((r) => r.p.k), d = sum((r) => r.p.d), a = sum((r) => r.p.a), min = sum((r) => r.g.dur) / 60;
+  const k = sum((r) => r.p.k), d = sum((r) => r.p.d), a = sum((r) => r.p.a), min = sum((r) => gdur(r.g)) / 60;
   const adv = rows.filter((r) => r.p.x?.g15 != null && r.o?.x?.g15 != null);
   const fin = rows.filter((r) => r.p.x?.dmg != null);
-  const finMin = fin.reduce((n, r) => n + r.g.dur, 0) / 60;
+  const finMin = fin.reduce((n, r) => n + gdur(r.g), 0) / 60;
   const champs = new Map();
   for (const r of rows) champs.set(r.p.champ, (champs.get(r.p.champ) || 0) + 1);
   return {
@@ -1546,7 +1609,7 @@ app.get("/api/profile/player/:key", async (req, res) => {
     })),
     sides: ["blue", "red"].map((side) => { const l = rows.filter((r) => r.t.side === side); return { side, games: l.length, wins: l.filter((r) => r.g.winner === r.t.code).length }; }),
     recent: rows.slice(0, 15).map((r) => ({
-      match: r.g.match, game: r.g.n, start: r.g.start, league: r.g.league, dur: r.g.dur, team: r.t.code, opp: r.ot.code, win: r.g.winner === r.t.code,
+      match: r.g.match, game: r.g.n, start: r.g.start, league: r.g.league, dur: gdur(r.g), team: r.t.code, opp: r.ot.code, win: r.g.winner === r.t.code,
       k: r.p.k, d: r.p.d, a: r.p.a, cs: r.p.cs, champ: champion(r.p.champ), vs: r.o ? { name: r.o.name, champ: champion(r.o.champ) } : null,
       gd15: r.p.x?.g15 != null && r.o?.x?.g15 != null ? r.p.x.g15 - r.o.x.g15 : null, dmg: r.p.x?.dmg != null ? Math.round(r.p.x.dmg * 100) : null,
       items: (r.p.x?.items || []).filter(finished).map(item),
@@ -1574,7 +1637,7 @@ app.get("/api/profile/team/:key", (req, res) => {
     // Games des 90 derniers jours, de la plus ancienne à la plus récente (graphiques).
     series: [...games].reverse().map((g) => {
       const t = g.teams.find((x) => x.code === team.code), o = g.teams.find((x) => x !== t);
-      return { start: g.start, opp: o.code, side: t.side, win: g.winner === t.code, dur: g.dur, gd15: t.g15 != null && o.g15 != null ? t.g15 - o.g15 : null, k: t.kills, d: o.kills };
+      return { start: g.start, opp: o.code, side: t.side, win: g.winner === t.code, dur: gdur(g), gd15: t.g15 != null && o.g15 != null ? t.g15 - o.g15 : null, k: t.kills, d: o.kills };
     }),
     // Champions joués par poste.
     pool: ["top", "jungle", "mid", "bottom", "support"].map((role) => {
@@ -1976,7 +2039,7 @@ function teamProfile(code, games) {
   const adv = games.filter((g) => mine(g).g15 != null && theirs(g).g15 != null);
   return {
     code, games: games.length, wins: wins.length,
-    dur: Math.round(avg(games.map((g) => g.dur)) || 0), winDur: Math.round(avg(wins.map((g) => g.dur)) || 0),
+    dur: Math.round(avg(games.map((g) => gdur(g))) || 0), winDur: Math.round(avg(wins.map((g) => gdur(g))) || 0),
     kills: +(avg(games.map((g) => mine(g).kills)) || 0).toFixed(1), deaths: +(avg(games.map((g) => theirs(g).kills)) || 0).toFixed(1),
     drakes: +(avg(games.map((g) => mine(g).dragons.length)) || 0).toFixed(1), barons: +(avg(games.map((g) => mine(g).barons)) || 0).toFixed(1),
     towers: +(avg(games.map((g) => mine(g).towers)) || 0).toFixed(1),
@@ -2090,7 +2153,7 @@ function statsOf(games) {
   for (const g of games) for (const t of g.teams) {
     const o = g.teams.find((x) => x !== t), win = g.winner === t.code;
     const x = teams.get(t.code) || { code: t.code, games: 0, wins: 0, dur: 0, kills: 0, deaths: 0, drakes: 0, barons: 0, towers: 0, blue: 0, blueW: 0, gd: [], behind: 0, comeback: 0, ahead: 0, thrown: 0, firsts: 0, fb: 0, ft: 0, fd: 0, souls: 0 };
-    x.games++; if (win) x.wins++; x.dur += g.dur; x.kills += t.kills; x.deaths += o.kills;
+    x.games++; if (win) x.wins++; x.dur += gdur(g); x.kills += t.kills; x.deaths += o.kills;
     x.drakes += t.dragons.length; x.barons += t.barons; x.towers += t.towers;
     if (t.dragons.length >= 4) x.souls++;
     if (t.side === "blue") { x.blue++; if (win) x.blueW++; }
@@ -2125,7 +2188,7 @@ function statsOf(games) {
   const soulConv = conv((g) => { const s = g.teams.find((t) => t.dragons.length >= 4); return s ? (s.code === g.winner ? "win" : "loss") : null; });
   const drakeTypes = {};
   for (const g of list) for (const t of g.teams) for (const d of t.dragons) drakeTypes[d] = (drakeTypes[d] || 0) + 1;
-  const durations = list.map((g) => g.dur);
+  const durations = list.map((g) => gdur(g));
   const trends = {
     games: n, dur: Math.round(mean(durations) || 0), kpm: round(list.reduce((s, g) => s + g.teams[0].kills + g.teams[1].kills, 0) / Math.max(1, durations.reduce((a, b) => a + b, 0) / 60), 2),
     blue: { n: blueWins, of: n }, firstBlood: firstConv("blood"), firstTower: firstConv("tower"), firstDrake: firstConv("drake"),
@@ -2133,20 +2196,20 @@ function statsOf(games) {
     durHist: [20, 25, 30, 35, 40].map((m, i, a) => ({ from: i ? a[i - 1] : 0, to: m, n: durations.filter((d) => d >= (i ? a[i - 1] : 0) * 60 && d < m * 60).length })).concat([{ from: 40, to: null, n: durations.filter((d) => d >= 2400).length }]),
   };
   // --- records (une game) ---
-  const gameRef = (g) => ({ match: g.match, game: g.n, start: g.start, league: g.league, teams: g.teams.map((t) => t.code), winner: g.winner, dur: g.dur });
+  const gameRef = (g) => ({ match: g.match, game: g.n, start: g.start, league: g.league, teams: g.teams.map((t) => t.code), winner: g.winner, dur: gdur(g) });
   const best = (items, score, n_ = 5) => items.map((x) => [score(x), x]).filter(([s]) => s != null && Number.isFinite(s)).sort((a, b) => b[0] - a[0]).slice(0, n_);
   const pRec = (score, fmt) => best(rows, score).map(([v, r]) => ({ v, label: fmt(r), player: r.p.name, id: r.p.id, team: r.t.code, champ: champion(r.p.champ), ...gameRef(r.g) }));
   const gRec = (score, fmt) => best(list, score).map(([v, g]) => ({ v, label: fmt(g), ...gameRef(g) }));
   const records = [
     { key: "kills", title: "Le plus de kills", unit: "kills", list: pRec((r) => r.p.k, (r) => `${r.p.k}/${r.p.d}/${r.p.a}`) },
     { key: "kda", title: "Meilleure ligne sans mourir", unit: "kills + assists", list: pRec((r) => (r.p.d === 0 ? r.p.k + r.p.a : null), (r) => `${r.p.k}/0/${r.p.a}`) },
-    { key: "csm", title: "Le plus de CS par minute", unit: "CS/min", list: pRec((r) => (r.p.role === "support" ? null : +(r.p.cs / (r.g.dur / 60)).toFixed(1)), (r) => `${r.p.cs} CS en ${Math.round(r.g.dur / 60)} min`) },
+    { key: "csm", title: "Le plus de CS par minute", unit: "CS/min", list: pRec((r) => (r.p.role === "support" ? null : +(r.p.cs / (gdur(r.g) / 60)).toFixed(1)), (r) => `${r.p.cs} CS en ${Math.round(gdur(r.g) / 60)} min`) },
     { key: "dmg", title: "Plus grosse part des dégâts", unit: "% de l'équipe", list: pRec((r) => (r.p.x?.dmg != null ? round(r.p.x.dmg * 100) : null), (r) => `${r.p.k}/${r.p.d}/${r.p.a}`) },
     { key: "gd15", title: "Plus grosse avance en lane à 15 min", unit: "golds d'avance", list: pRec((r) => (r.p.x?.g15 != null && r.o?.x?.g15 != null ? r.p.x.g15 - r.o.x.g15 : null), (r) => `contre ${r.o?.name || "?"} (${champion(r.o?.champ).name})`) },
     { key: "comeback", title: "Plus gros comebacks", unit: "golds de retard à 15 min", list: gRec((g) => { const w = g.teams.find((t) => t.code === g.winner), l = g.teams.find((t) => t !== w); return w?.g15 != null && l?.g15 != null && l.g15 > w.g15 ? l.g15 - w.g15 : null; }, (g) => `${g.winner} l'emporte quand même`) },
     { key: "bloody", title: "Games les plus sanglantes", unit: "kills au total", list: gRec((g) => g.teams[0].kills + g.teams[1].kills, (g) => `${g.teams[0].code} ${g.teams[0].kills} – ${g.teams[1].kills} ${g.teams[1].code}`) },
-    { key: "long", title: "Games les plus longues", unit: "minutes", list: gRec((g) => g.dur, (g) => `${Math.floor(g.dur / 60)}:${String(g.dur % 60).padStart(2, "0")}`) },
-    { key: "short", title: "Games les plus courtes", unit: "minutes", list: gRec((g) => -g.dur, (g) => `${Math.floor(g.dur / 60)}:${String(g.dur % 60).padStart(2, "0")}`) },
+    { key: "long", title: "Games les plus longues", unit: "minutes", list: gRec((g) => gdur(g), (g) => `${Math.floor(gdur(g) / 60)}:${String(gdur(g) % 60).padStart(2, "0")}`) },
+    { key: "short", title: "Games les plus courtes", unit: "minutes", list: gRec((g) => -gdur(g), (g) => `${Math.floor(gdur(g) / 60)}:${String(gdur(g) % 60).padStart(2, "0")}`) },
   ];
   return { games: n, withBans, champions, teams: teamList, trends, records };
 }
@@ -2201,13 +2264,13 @@ app.get("/api/profile/champion/:id", (req, res) => {
   res.json({
     ...champion(id), games: rows.length, wins: rows.filter(win).length, presence: pctR(new Set(rows.map((r) => r.g)).size + bans, total), total,
     bans, banRate: pctR(bans, drafted.length),
-    stats: { kda: all.kda, kp: all.kp, csm: all.csm, gd15: all.gd15, csd15: all.csd15, dmg: all.dmg, gpm: all.gpm, dur: Math.round(mean(rows.map((r) => r.g.dur)) || 0) },
+    stats: { kda: all.kda, kp: all.kp, csm: all.csm, gd15: all.gd15, csd15: all.csd15, dmg: all.dmg, gpm: all.gpm, dur: Math.round(mean(rows.map((r) => gdur(r.g))) || 0) },
     sides: ["blue", "red"].map((s) => { const xs = rows.filter((r) => r.t.side === s); return { side: s, games: xs.length, wins: xs.filter(win).length }; }),
     roles: group((r) => r.p.role),
     leagues: group((r) => r.g.league).map((x) => ({ ...x, name: state.leagues.get(x.key)?.name || x.key })),
     players: group((r) => r.p.id, (r) => ({ name: r.p.name, team: r.t.code, role: r.p.role })).slice(0, 15).map((x) => ({ ...x, ...(photoOf().get(x.key) || {}) })),
     matchups: group((r) => r.o?.champ ?? null).filter((x) => x.games >= 2).slice(0, 12).map((x) => ({ ...x, ...champion(x.key) })),
-    duration: [[0, 25], [25, 30], [30, 35], [35, 99]].map(([a, b]) => { const xs = rows.filter((r) => r.g.dur >= a * 60 && r.g.dur < b * 60); return { from: a, to: b === 99 ? null : b, games: xs.length, wins: xs.filter(win).length }; }),
+    duration: [[0, 25], [25, 30], [30, 35], [35, 99]].map(([a, b]) => { const xs = rows.filter((r) => gdur(r.g) >= a * 60 && gdur(r.g) < b * 60); return { from: a, to: b === 99 ? null : b, games: xs.length, wins: xs.filter(win).length }; }),
     build: [...items].sort((a, b) => b[1].n - a[1].n).slice(0, 10).map(([it, x]) => ({ ...item(it), n: x.n, wins: x.wins, rate: pctR(x.n, withItems) })),
     weeks: [...perWeek].sort((a, b) => a[0].localeCompare(b[0])).filter(([, x]) => x.games >= 10).map(([w, x]) => ({ week: w, games: x.games, picks: x.picks })),
     recent: rows.slice(0, 15).map((r) => ({ match: r.g.match, game: r.g.n, start: r.g.start, league: r.g.league, team: r.t.code, opp: r.ot.code, win: win(r),
@@ -2559,7 +2622,7 @@ await guard("leagues", refreshLeagues);
 await guard("live", refreshLive);
 await guard("schedule", refreshSchedule);
 await guard("teams", refreshTeams);
-guard("lineups", refreshLineups).then(() => guard("crawl", crawlGames)).then(() => guard("previews", warmPreviews)).then(() => guard("enrich", enrichAll)).then(() => guard("drafts", crawlDrafts)); // long au premier lancement : on n'attend pas
+guard("lineups", refreshLineups).then(() => guard("crawl", crawlGames)).then(() => guard("previews", warmPreviews)).then(() => guard("enrich", enrichAll)).then(() => guard("drafts", crawlDrafts)).then(() => guard("play", playAll)); // long au premier lancement : on n'attend pas
 guard("champions", refreshChampions);
 guard("images", purgeImages);
 setInterval(() => guard("images", purgeImages), 24 * 3600e3);
@@ -2567,7 +2630,7 @@ setInterval(() => guard("schedule", refreshSchedule), SCHEDULE_MINUTES * 60e3);
 setInterval(() => guard("live", refreshLive), LIVE_SECONDS * 1000);
 setInterval(() => guard("leagues", refreshLeagues), 6 * 3600e3);
 setInterval(() => guard("teams", refreshTeams), 12 * 3600e3);
-setInterval(() => guard("lineups", refreshLineups).then(() => guard("crawl", crawlGames)).then(() => guard("previews", warmPreviews)).then(() => guard("enrich", enrichAll)).then(() => guard("drafts", crawlDrafts)), 30 * 60e3); // compositions en cache : seul l'historique est relu
+setInterval(() => guard("lineups", refreshLineups).then(() => guard("crawl", crawlGames)).then(() => guard("previews", warmPreviews)).then(() => guard("enrich", enrichAll)).then(() => guard("drafts", crawlDrafts)).then(() => guard("play", playAll)), 30 * 60e3); // compositions en cache : seul l'historique est relu
 setInterval(() => guard("notify", notifyAll), 30e3);
 setInterval(() => guard("champions", refreshChampions), 12 * 3600e3);
 

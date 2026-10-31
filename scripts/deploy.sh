@@ -6,9 +6,12 @@ cd "$(dirname "$0")/.."
 CT=100; DEST=/opt/faille; TGZ=/tmp/faille-deploy.tgz
 if [ -n "$(git status --porcelain)" ]; then echo "⚠ modifications non commitées (déployées quand même)"; fi
 # Fichiers suivis + modifiés, hors config/ (bind-mount édité en place sur le serveur).
-git ls-files -co --exclude-standard | grep -v '^config/' | tar czf "$TGZ" -T -
+# config/ va dans config.defaults/ : copié seulement si absent sur le serveur (cp -n), jamais écrasé.
+STAGE=$(mktemp -d); git ls-files -co --exclude-standard | grep -v '^config/' | tar cf - -T - | tar xf - -C "$STAGE"
+mkdir -p "$STAGE/config.defaults" && cp config/*.json "$STAGE/config.defaults/"
+tar czf "$TGZ" -C "$STAGE" . && rm -rf "$STAGE"
 pct push $CT "$TGZ" "$TGZ"
-pct exec $CT -- bash -c "cd $DEST && tar xzf $TGZ && rm $TGZ && docker compose up -d --build 2>&1 | tail -3 && docker builder prune -af >/dev/null && docker image prune -f >/dev/null"
+pct exec $CT -- bash -c "cd $DEST && tar xzf $TGZ && rm $TGZ && cp -n config.defaults/*.json config/ && chown 1000:1000 config/*.json && rm -rf config.defaults && docker compose up -d --build 2>&1 | tail -3 && docker builder prune -af >/dev/null && docker image prune -f >/dev/null"
 rm -f "$TGZ"
 for i in $(seq 1 30); do
   if curl -fsS http://192.168.1.60:3005/healthz >/dev/null 2>&1; then echo "✓ recall.gg en ligne ($(git rev-parse --short HEAD))"; exit 0; fi

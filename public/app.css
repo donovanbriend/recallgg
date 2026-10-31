@@ -841,7 +841,9 @@ body.paged .leagues { display: none; }
 .lc-head span { font: 400 28px/1 "Anton", sans-serif; }
 .lc-head span:last-child { text-align: right; }
 .lc-head b { font: 400 40px/1 "Anton", sans-serif; }
+.lc-head b { display: grid; grid-template-columns: auto auto auto; justify-items: center; }
 .lc-head b em { font-style: normal; color: var(--muted); margin: 0 8px; }
+.lc-head b small { grid-column: 1 / -1; font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-top: 4px; }
 .lc-sub { text-align: center; margin: 6px 0 10px !important; font-size: 13px !important; color: var(--ink-2); }
 .lc-objs { display: grid; gap: 6px; margin: 10px 0; }
 .lc-obj { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12.5px; color: var(--ink-2); padding-left: 8px; border-left: 3px solid #3E7BFA; }
@@ -1048,3 +1050,5 @@ body[data-style="nuit"] { --s-dom: #3987e5; --s-intl: #d95926; --s-up: #3987e5; 
 .chart .hit { fill: transparent; cursor: pointer; }
 .hbars.wide li { grid-template-columns: 26px minmax(0, 1fr) minmax(70px, 38%) 44px; }
 .rec span.ch:empty { width: 0; }
+
+.dr-note { margin: 6px 0 0; font-size: 11.5px; color: var(--muted); }

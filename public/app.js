@@ -386,7 +386,8 @@ function stepsHtml(steps) {
 function draftHtml(draft, steps) {
   if (steps?.length === 20) return stepsHtml(steps);
   if (!draft) return "";
-  return `<div class="draft">${Object.entries(draft).map(([code, t]) => `<span class="dr-side ${t.side}"><b>${esc(code)}</b>${t.champs.map((c) => champImg(c)).join("")}</span>`).join("")}</div>`;
+  return `<div class="draft">${Object.entries(draft).map(([code, t]) => `<span class="dr-side ${t.side}"><b>${esc(code)}</b>${t.champs.map((c) => champImg(c)).join("")}</span>`).join("")}</div>
+    <p class="dr-note">Bans et ordre des picks pas (encore) disponibles pour cette game.</p>`;
 }
 
 // ======================================================================
@@ -1504,8 +1505,11 @@ async function paintCenter() {
     <span class="lc-items">${p.items.map(itemImg).join("")}</span></li>`;
   const team = (t) => `<section class="lc-team ${t.side}"><h4>${esc(t.code)} <small>${t.side === "blue" ? "côté bleu" : "côté rouge"}</small></h4>
     <div class="lc-hdr"><span></span><span></span><span>KDA</span><span>CS</span><span>Gold</span><span></span></div><ul>${t.players.map(player).join("")}</ul></section>`;
-  box.innerHTML = `<header class="lc-head"><span>${esc(a.code)}</span><b>${a.kills}<em>–</em>${b.kills}</b><span>${esc(b.code)}</span></header>
-    <p class="lc-sub"><i class="dot"></i>Game ${d.game} · ${fmtClock(d.clock)}${d.state === "paused" ? " · pause" : ""} · ${diff === 0 ? "golds à égalité" : `${esc(diff > 0 ? a.code : b.code)} +${fmtGold(Math.abs(diff))} golds`}</p>
+  // Score de la série (victoires en games) : le gros chiffre, lui, ce sont les kills de la game en cours.
+  const ev = data.events.find((e) => e.id === centerId);
+  const wins = (code) => ev?.teams.find((t) => t.code === code)?.wins ?? 0;
+  box.innerHTML = `<header class="lc-head"><span>${esc(a.code)}</span><b>${a.kills}<em>–</em>${b.kills}<small>kills</small></b><span>${esc(b.code)}</span></header>
+    <p class="lc-sub"><i class="dot"></i>${ev?.bestOf > 1 ? `Série ${wins(a.code)}–${wins(b.code)} · ` : ""}Game ${d.game} · ${fmtClock(d.clock)}${d.state === "paused" ? " · pause" : ""} · ${diff === 0 ? "golds à égalité" : `${esc(diff > 0 ? a.code : b.code)} +${fmtGold(Math.abs(diff))} golds`}</p>
     ${goldChart({ points: d.points, moments, blue: d.blue, red: d.red, gameId: "live" + d.gameId })}
     <div class="lc-objs">${obj(a)}${obj(b)}</div>
     ${team(a)}${team(b)}
