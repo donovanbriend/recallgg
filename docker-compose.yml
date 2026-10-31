@@ -1,0 +1,23 @@
+services:
+  faille:
+    build: .
+    container_name: faille
+    restart: unless-stopped
+    ports:
+      - "3005:3005"
+    environment:
+      TZ: Europe/Paris
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config
+    networks:
+      default:
+      proxy-net:
+        aliases:
+          - faille
+          - recall
+
+networks:
+  proxy-net:
+    name: jellyfin_proxy-net
+    external: true

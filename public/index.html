@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>recall.gg — matchs LoL</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <meta name="theme-color" content="#08090B">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="recall.gg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/fonts/inter/index.css">
+  <link rel="stylesheet" href="/fonts/archivo/wdth.css">
+  <link rel="stylesheet" href="/fonts/martian-mono/wdth.css">
+  <link rel="preload" href="/fonts/anton/files/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/fonts/anton/index.css">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body data-style="nuit">
+  <header class="top">
+    <a class="mark" href="/" aria-label="recall.gg, accueil">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 4h18l-7.5 12L25 28H7l7.5-12z"/></svg>
+      <span>recall<em>.gg</em></span>
+    </a>
+    <button class="burger" id="menuBtn" aria-expanded="false" aria-controls="tools" aria-label="Menu">
+      <span></span><span></span><span></span>
+    </button>
+    <nav class="tabs" role="tablist" aria-label="Vue">
+      <button role="tab" data-view="upcoming" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>À venir</span></button>
+      <button role="tab" data-view="results" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span>Résultats</span></button>
+      <button role="tab" data-view="standings" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 20v-6h4v6M10 20V9h4v11M15 20v-8h4v8"/></svg><span>Classements</span></button>
+      <button role="tab" data-view="teams" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8M17 14.2c2 .5 3.2 2.1 3.6 4.8"/></svg><span>Équipes</span></button>
+    </nav>
+    <div class="tools" id="tools">
+      <button class="toggle" id="favOnly" aria-pressed="false" title="N'afficher que les équipes suivies">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.2l-3.9 2.2.9-4.3-3.3-3 4.4-.5z"/></svg>
+        <span>Mes équipes<small>Seulement les équipes suivies</small></span>
+        <i class="sw" aria-hidden="true"></i>
+      </button>
+      <button class="toggle" id="spoil" aria-pressed="false" title="Masquer scores et vainqueurs">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+        <span>Sans spoil<small>Masquer scores et vainqueurs</small></span>
+        <i class="sw" aria-hidden="true"></i>
+      </button>
+      <button class="toggle" id="pronoBtn" title="Pronostiquer les prochains matchs entre amis">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2h7v3.5a3.5 3.5 0 0 1-7 0zM4.5 3.5H2.5a2 2 0 0 0 2 2.5M11.5 3.5h2a2 2 0 0 1-2 2.5M8 9v3M5.5 14h5"/></svg>
+        <span>Pronos<small>Pronostiquer entre amis</small></span>
+        <i class="go" aria-hidden="true"></i>
+      </button>
+      <button class="toggle" id="cmpBtn" title="Comparer deux joueurs ou deux équipes">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2v12M11 2v12M2 5h6M8 11h6"/></svg>
+        <span>Comparateur<small>Deux joueurs ou deux équipes</small></span>
+        <i class="go" aria-hidden="true"></i>
+      </button>
+      <button class="toggle" id="alertBtn" title="Recevoir une notification quand tes équipes jouent">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11V7a4 4 0 0 1 8 0v4l1.5 1.5h-11zM6.5 14a1.5 1.5 0 0 0 3 0"/></svg>
+        <span>Alertes<small>Notifs quand tes équipes jouent</small></span>
+        <i class="go" aria-hidden="true"></i>
+      </button>
+      <button class="toggle" id="icsBtn" title="S'abonner depuis Google Agenda, Apple Calendrier…">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg>
+        <span>Agenda<small>Google Agenda, Apple Calendrier</small></span>
+        <i class="go" aria-hidden="true"></i>
+      </button>
+    </div>
+  </header>
+
+  <div class="leagues" id="leagues" role="group" aria-label="Ligues"></div>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="ptr" id="ptr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></svg></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <main id="app" aria-live="polite"></main>
+
+  <footer class="foot">
+    <span id="status">Chargement du calendrier…</span>
+    <span>Heures affichées dans ton fuseau · données lolesports.com</span>
+  </footer>
+
+  <dialog id="icsDialog" class="sheet">
+    <form method="dialog">
+      <h2>Ajouter à ton agenda</h2>
+      <p>Abonne-toi à ce lien depuis Google Agenda (« Autres agendas » → « À partir de l'URL ») ou Apple Calendrier (« Fichier » → « Nouvel abonnement »). Le lien suit les ligues et les équipes filtrées en ce moment.</p>
+      <div class="copyrow">
+        <input id="icsUrl" readonly aria-label="Lien de l'agenda">
+        <button type="button" id="icsCopy">Copier</button>
+      </div>
+      <button class="close">Fermer</button>
+    </form>
+  </dialog>
+
+  <dialog id="pronoDialog" class="sheet team-sheet" aria-label="Pronostics">
+    <form method="dialog"><div id="pronoBody"></div><button class="close">Fermer</button></form>
+  </dialog>
+
+  <dialog id="alertDialog" class="sheet" aria-label="Alertes">
+    <form method="dialog"><div id="alertBody"></div><button class="close">Fermer</button></form>
+  </dialog>
+
+  <dialog id="teamDialog" class="sheet team-sheet" aria-label="Fiche équipe">
+    <form method="dialog"><div id="teamSheet"></div><button class="close">Fermer</button></form>
+  </dialog>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
