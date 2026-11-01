@@ -1,5 +1,5 @@
 // recall.gg — service worker : l'appli s'ouvre même sans réseau (dernier calendrier connu).
-const SHELL = "recall-shell-v21";
+const SHELL = "recall-shell-v22";
 const DATA = "recall-data-v1";
 const IMG = "recall-img-v2";
 const SHELL_FILES = ["/", "/manifest.webmanifest", "/icons/icon-192.png"];
