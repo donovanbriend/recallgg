@@ -530,8 +530,10 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
   .toggle[aria-pressed="true"] .sw::after { transform: translateX(20px); }
   .toggle[aria-pressed="true"]:active .sw::after { transform: translateX(14px); }
   .toggle .go { width: 9px; height: 9px; margin-right: 8px; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(45deg); }
-  #pronoBtn { margin-top: 6px; position: relative; }
-  #pronoBtn::before { content: ""; position: absolute; top: -4px; left: 16px; right: 16px; height: 1px; background: rgb(var(--ov) / .1); }
+  /* ordre du menu : bascules, puis recherche et outils (séparés par un trait) */
+  #favOnly, #spoil { order: -1; }
+  #searchBtn { margin-top: 6px; position: relative; }
+  #searchBtn::before { content: ""; position: absolute; top: -4px; left: 16px; right: 16px; height: 1px; background: rgb(var(--ov) / .1); }
   .scrim { display: block; position: fixed; inset: 0; z-index: 15; background: rgba(4, 5, 7, .35); }
   .scrim[hidden] { display: none; }
 
@@ -888,7 +890,40 @@ body.paged .leagues { display: none; }
 }
 .tabs button { white-space: nowrap; }
 /* En dessous de 1360 px, les entrées de menu secondaires passent en icône seule (le titre reste en infobulle). */
-@media (min-width: 721px) and (max-width: 1360px) { :is(#pronoBtn, #cmpBtn, #alertBtn, #icsBtn, #themeBtn, #searchBtn, #langBtn, #leaguesBtn) > span { display: none; } :is(#pronoBtn, #cmpBtn, #alertBtn, #icsBtn, #themeBtn, #searchBtn, #langBtn, #leaguesBtn) { padding-inline: 9px; } }
+/* ---------- barre d'outils sur bureau : l'essentiel en ligne, le reste sous « Plus » ---------- */
+.more-btn { display: none; }
+@media (min-width: 721px) {
+  .tools { position: relative; align-items: center; }
+  /* Recherche : un faux champ, avec le raccourci clavier */
+  #searchBtn { min-width: 190px; color: var(--muted); background: var(--surface-2); border-color: transparent; }
+  #searchBtn:hover { color: var(--ink-2); }
+  #searchBtn::after { content: attr(data-kbd); margin-left: auto; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; font: 500 11px/1.5 var(--mono); color: var(--muted); }
+  .more-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; }
+  .more-btn svg { width: 16px; height: 16px; fill: currentColor; }
+  .more-btn:hover, .more-btn[aria-expanded="true"] { color: var(--ink); background: var(--surface-2); }
+  /* Panneau : mêmes lignes que le menu mobile (icône, titre, description), en plus compact */
+  .more-panel { position: absolute; top: calc(100% + 12px); right: 0; z-index: 30; width: 300px; display: grid; gap: 2px; padding: 6px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 40px -12px rgba(0,0,0,.45);
+    opacity: 0; visibility: hidden; transform: translateY(-6px); transform-origin: top right; transition: opacity .15s, transform .2s, visibility 0s .2s; }
+  .tools.more-open .more-panel { opacity: 1; visibility: visible; transform: none; transition: opacity .15s, transform .2s; }
+  .more-panel .toggle { display: grid; grid-template-columns: 32px 1fr; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 12px; text-align: left; white-space: normal; color: var(--ink); font-size: 14px; }
+  .more-panel .toggle:hover, .more-panel .toggle:focus-visible { background: var(--surface-2); }
+  .more-panel .toggle > svg { width: 32px; height: 32px; padding: 8px; border-radius: 50%; background: rgb(var(--ov) / .07); }
+  .more-panel .toggle > span { display: grid; gap: 1px; }
+  .more-panel .toggle small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+  #themeBtn { margin-top: 5px; position: relative; }
+  #themeBtn::before { content: ""; position: absolute; top: -4px; left: 10px; right: 10px; height: 1px; background: var(--line); }
+}
+/* Fenêtre étroite : les bascules gardent leur icône, la recherche raccourcit */
+@media (min-width: 721px) and (max-width: 1040px) {
+  :is(#favOnly, #spoil) > span { display: none; }
+  :is(#favOnly, #spoil) { padding-inline: 9px; }
+  #searchBtn { min-width: 0; }
+  #searchBtn::after { display: none; }
+}
+@media (min-width: 721px) and (max-width: 860px) { .mark span { display: none; } #searchBtn > span { display: none; } #searchBtn { padding-inline: 9px; } }
+/* Mobile : le panneau se fond dans le menu burger */
+@media (max-width: 720px) { .more-panel { display: contents; } }
 
 /* ---------- graphiques (page joueur) ---------- */
 :root { --s-dom: #2a78d6; --s-intl: #eb6834; --s-up: #2a78d6; --s-down: #e34948; --s-win: #1baf7a; --s-loss: #e34948; --gold: #c98500; }

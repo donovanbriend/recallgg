@@ -82,6 +82,7 @@
     [/^Le modèle voit$/, "The model sees"], [/^modèle (.*)$/, "model $1"], [/^Match serré · $/, "Close match · "],
     [/^Pas de match aujourd'hui · prochain (.*) à (.*)\.$/, "No match today · next $1 at $2."],
     [/^Enregistrer \((\d+)\)$/, "Save ($1)"], [/^(.*) · BO(\d)$/, "$1 · BO$2"],
+    [/^Rechercher \((⌘K|Ctrl K)\)$/, "Search ($1)"],
     [/^Game (\d+)$/, "Game $1"], [/^(\d+) games?$/, "$1 games"], [/^Thème : (.*)$/, "Theme: $1"],
   ];
   var WEEK = { lundi: "Monday", mardi: "Tuesday", mercredi: "Wednesday", jeudi: "Thursday", vendredi: "Friday", samedi: "Saturday", dimanche: "Sunday" };

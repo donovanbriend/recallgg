@@ -325,3 +325,31 @@ export function status() {
   const t = new Date(ui.data.liveAt || ui.data.updatedAt);
   $("#status").textContent = ui.data.error ? `Dernière synchro ratée (${ui.data.error}) — données de ${fmtHour.format(t)}` : `À jour · ${fmtHour.format(t)}`;
 }
+
+// ---------- menu « Plus » (bureau) : outils secondaires dans un panneau sous le bouton ----------
+export function setMore(open) {
+  $("#tools").classList.toggle("more-open", open);
+  $("#moreBtn").setAttribute("aria-expanded", open);
+}
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  if (!t.closest) return;
+  if (t.closest("#moreBtn")) {
+    const open = !$("#tools").classList.contains("more-open");
+    setMore(open);
+    if (open) $("#morePanel .toggle")?.focus({ preventScroll: true });
+    return;
+  }
+  // Un outil choisi ferme le panneau (sauf le thème, qu'on fait défiler en cliquant plusieurs fois) ; un clic ailleurs aussi.
+  const inPanel = t.closest("#morePanel");
+  if (!inPanel || (t.closest("#morePanel .toggle") && !t.closest("#themeBtn"))) setMore(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("#tools").classList.contains("more-open")) { setMore(false); $("#moreBtn").focus(); }
+});
+// Raccourci affiché dans le champ de recherche : ⌘K sur Mac, Ctrl K ailleurs.
+{
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  $("#searchBtn").dataset.kbd = mac ? "⌘K" : "Ctrl K";
+  $("#searchBtn").title = `Rechercher (${mac ? "⌘K" : "Ctrl K"})`;
+}
