@@ -41,7 +41,7 @@ Ces règles valent pour tout le monde : humains et agents.
 - `npm test` : unitaires + vrai serveur sans réseau (`test/harness.js`). Toute correction de bug ajoute un test qui échouait avant.
 - `scripts/flows.sh` : scénarios cliqués contre `test/flows-server.js`. **Jamais contre la prod.**
 - `scripts/e2e.sh` : lecture seule sur un serveur réel ; ne crée ni prono ni abonnement push en prod.
-- La CI GitHub (`.github/workflows/ci.yml`) relance `npm test` sur chaque PR : une PR rouge ne se fusionne pas.
+- La CI GitHub (`.github/workflows/ci.yml`) relance `npm test` sur chaque PR : une PR rouge ne se fusionne pas (règle de discipline, GitHub ne la bloque pas sur ce dépôt privé gratuit).
 
 ## Serveur
 
