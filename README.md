@@ -3,6 +3,8 @@
 Calendrier, résultats, stats et pronos de l'esport League of Legends. Données : API lolesports (calendrier, direct, livestats) et Leaguepedia (carrières, drafts).
 En ligne sur https://recall.miraki.fr — conteneur `faille` sur CT100 (`/opt/faille`, port 3005).
 
+Règles et workflow (branches, PR, déploiement) : `CONTRIBUTING.md` et `CLAUDE.md`.
+
 ## Organisation
 
 - `server.js` — point d'entrée : charge les modules, sert `public/`, lance les tâches de fond.
