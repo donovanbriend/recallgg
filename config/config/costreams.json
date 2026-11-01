@@ -1,6 +1,0 @@
-{
-  "_comment": "Co-streams ajoutés en tête des liens. teams = codes d'équipe (KC, G2…), leagues = slugs. provider par défaut : twitch.",
-  "costreams": [
-    { "name": "Kameto", "channel": "kamet0", "teams": ["KC", "KCB"] }
-  ]
-}

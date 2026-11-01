@@ -46,3 +46,88 @@ test("simulate : probabilités cohérentes et « et si » forcés", () => {
   assert.equal(f.B[0], 1, "B forcé vainqueur → premier");
   ctx.simForce.clear();
 });
+
+// Constantes fléchées sur une ligne (« export const x = … ») : rendues globales dans le bac à sable.
+const grabConst = (name) => {
+  const m = src.match(new RegExp(`^export const ${name} = .*$`, "m"));
+  assert.ok(m, `${name} introuvable dans le front`);
+  return m[0].replace(/^export const /, "var ");
+};
+const ui2 = vm.createContext({ Math, Date, Object, String, prefs: { favs: [], spoil: false, view: "upcoming" } });
+vm.runInContext(["esc", "isTbd", "isFav", "INTERNATIONAL", "BIG_STAGE", "hideScore", "lost", "bothTbd", "codeOf", "oddsText", "isClose", "dayKey", "startOfDay", "interest"].map(grabConst).join("\n") +
+  ["score", "relDay", "rgbToHsl", "hashHue", "groupByDay", "split", "stateClass"].map(grab).join("\n"), ui2);
+const plain = (x) => JSON.parse(JSON.stringify(x)); // tableaux du bac à sable → tableaux ordinaires
+const ev = (o = {}) => ({ id: "1", start: new Date(Date.now() + 3600e3).toISOString(), state: "unstarted", league: "lec", block: "Semaine 3", bestOf: 3,
+  teams: [{ code: "KC", wins: null, outcome: null }, { code: "G2", wins: null, outcome: null }], ...o });
+const done = (o = {}) => ev({ state: "completed", start: new Date(Date.now() - 86400e3).toISOString(), teams: [{ code: "KC", wins: 2, outcome: "win" }, { code: "G2", wins: 1, outcome: "loss" }], ...o });
+
+test("esc : neutralise tout ce qui permettrait d'injecter du HTML", () => {
+  assert.equal(ui2.esc(`<img src=x onerror="a('b')">&`), "&lt;img src=x onerror=&quot;a(&#39;b&#39;)&quot;&gt;&amp;");
+  assert.equal(ui2.esc(null), ""); assert.equal(ui2.esc(0), "0");
+});
+
+test("score et mode Sans spoil", () => {
+  ui2.prefs.spoil = false;
+  assert.equal(ui2.score(ev()), null, "pas de score avant le match");
+  assert.equal(ui2.score(done()), "2 – 1");
+  assert.equal(ui2.lost(done(), 1), true);
+  ui2.prefs.spoil = true;
+  assert.equal(ui2.score(done()), "? – ?");
+  assert.equal(ui2.lost(done(), 1), false, "le perdant n'est pas grisé en Sans spoil");
+  assert.equal(ui2.score(ev({ state: "inProgress", teams: [{ code: "KC", wins: 1 }, { code: "G2", wins: 0 }] })), "? – ?");
+  ui2.prefs.spoil = false;
+});
+
+test("cote du modèle et match serré", () => {
+  assert.equal(ui2.oddsText(ev({ odds: 64 })), "KC 64 %");
+  assert.equal(ui2.oddsText(ev({ odds: 30 })), "G2 70 %");
+  assert.equal(ui2.oddsText(ev()), "");
+  assert.equal(ui2.isClose(ev({ odds: 58 })), true);
+  assert.equal(ui2.isClose(ev({ odds: 59 })), false);
+  assert.equal(ui2.isClose(ev({ odds: 42 })), true);
+  assert.equal(ui2.isClose(done({ odds: 50 })), false, "plus d'intérêt une fois joué");
+  assert.equal(ui2.codeOf({ code: "TBD" }), "À déf.");
+});
+
+test("« À ne pas manquer » : équipes suivies, international, phases finales, matchs serrés, BO5", () => {
+  ui2.prefs.favs = ["KC"];
+  assert.equal(ui2.interest(ev({ odds: 80 })), 4);
+  ui2.prefs.favs = [];
+  assert.equal(ui2.interest(ev({ odds: 80 })), 0, "un match LEC ordinaire");
+  assert.equal(ui2.interest(ev({ league: "worlds", block: "Quarts de finale", bestOf: 5, odds: 52 })), 2 + 2 + 2 + 1);
+});
+
+test("jours relatifs et regroupement par jour", () => {
+  const now = new Date();
+  assert.equal(ui2.relDay(now), "Aujourd'hui");
+  assert.equal(ui2.relDay(new Date(now.getTime() + 86400e3)), "Demain");
+  assert.equal(ui2.relDay(new Date(now.getTime() - 86400e3)), "Hier");
+  assert.equal(ui2.relDay(new Date(now.getTime() + 3 * 86400e3)), null);
+  const d = (h) => ev({ start: new Date(2026, 10, 7, h).toISOString() });
+  const g = ui2.groupByDay([d(17), d(20), ev({ start: new Date(2026, 10, 8, 17).toISOString() })]);
+  assert.deepEqual(plain(g.map((x) => x.events.length)), [2, 1]);
+});
+
+test("À venir : direct d'abord, sinon prochain match de mes équipes en affiche", () => {
+  ui2.prefs.favs = ["T1"]; ui2.prefs.view = "upcoming";
+  const a = ev({ id: "a" }), b = ev({ id: "b", start: new Date(Date.now() + 7200e3).toISOString(), teams: [{ code: "T1" }, { code: "GEN" }] });
+  let s = ui2.split([a, b]);
+  assert.equal(s.next.id, "b", "mon équipe passe avant le match plus proche");
+  assert.deepEqual(plain(s.list.map((e) => e.id)), ["a"]);
+  const live = ev({ id: "l", state: "inProgress" });
+  s = ui2.split([live, a, b]);
+  assert.equal(s.next, null); assert.deepEqual(plain(s.live.map((e) => e.id)), ["l"]);
+  ui2.prefs.view = "results";
+  s = ui2.split([done({ id: "x" }), done({ id: "y" }), a]);
+  assert.deepEqual(plain(s.list.map((e) => e.id)), ["y", "x"], "résultats du plus récent au plus ancien");
+  ui2.prefs.view = "upcoming"; ui2.prefs.favs = [];
+});
+
+test("couleurs : rgbToHsl exact, teinte de repli stable", () => {
+  assert.deepEqual(plain(ui2.rgbToHsl(255, 0, 0)), [0, 1, 0.5]);
+  assert.deepEqual(plain(ui2.rgbToHsl(0, 0, 255).map((x) => Math.round(x * 100) / 100)), [240, 1, 0.5]);
+  assert.deepEqual(plain(ui2.rgbToHsl(128, 128, 128).slice(0, 2)), [0, 0]);
+  assert.equal(ui2.hashHue("KC"), ui2.hashHue("KC"));
+  assert.ok(ui2.hashHue("KC") >= 0 && ui2.hashHue("KC") < 360);
+  assert.notEqual(ui2.hashHue("KC"), ui2.hashHue("G2"));
+});

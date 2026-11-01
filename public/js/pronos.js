@@ -20,7 +20,7 @@ export let pronoMsg = "";
 export const postJson = async (url, body) => { const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); const d = await r.json().catch(() => ({})); return { ok: r.ok, ...d }; };
 
 export async function loadPronos() {
-  try { pronoData = await (await fetch(`/api/pronos?name=${encodeURIComponent(ui.pronoUser?.name || "")}${pronoGroup ? `&group=${pronoGroup}` : ""}`)).json(); }
+  try { pronoData = await (await fetch(`/api/pronos?name=${encodeURIComponent(ui.pronoUser?.name || "")}${pronoGroup ? `&group=${pronoGroup}` : ""}`, { headers: ui.pronoUser?.pin ? { "x-prono-pin": ui.pronoUser.pin } : {} })).json(); }
   catch { pronoData = { board: [], picks: {}, failed: true }; }
   if (pronoGroup && !pronoData.group && pronoData.groups && !pronoData.groups.some((g) => g.code === pronoGroup)) { pronoGroup = null; store.set("pronoGroup", null); }
 }

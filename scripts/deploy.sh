@@ -4,6 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CT=100; DEST=/opt/faille; TGZ=/tmp/faille-deploy.tgz
+# Garde-fou : pas de déploiement si un test unitaire échoue (SKIP_TESTS=1 pour forcer en urgence).
+if [ "${SKIP_TESTS:-}" != 1 ]; then
+  npm test --silent > /tmp/recall-tests.log 2>&1 || { grep -E '^not ok|error:|expected|actual' /tmp/recall-tests.log | head -30; echo "✗ tests en échec : déploiement annulé (détails : /tmp/recall-tests.log)"; exit 1; }
+  echo "✓ $(grep -oE '^# pass [0-9]+' /tmp/recall-tests.log | cut -d' ' -f3) tests"
+fi
 if [ -n "$(git status --porcelain)" ]; then echo "⚠ modifications non commitées (déployées quand même)"; fi
 # Fichiers suivis + modifiés, hors config/ (bind-mount édité en place sur le serveur).
 # config/ va dans config.defaults/ : copié seulement si absent sur le serveur (cp -n), jamais écrasé.

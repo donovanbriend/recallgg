@@ -71,6 +71,7 @@ async function visit(page, label, fn) {
     for (const [btn, dlg] of [["#pronoBtn", "#pronoDialog"], ["#leaguesBtn", "#leagueDialog"], ["#searchBtn", "#searchDialog"], ["#alertBtn", "#alertDialog"]]) {
       await visit(page, `${dev} · ouvre ${dlg}`, async () => {
         if (dev === "mobile") { await page.click("#menuBtn"); await wait(400); }
+        else if (await page.$(`#morePanel ${btn}`)) { await page.click("#moreBtn"); await wait(300); } // bureau : outils rangés sous « Plus »
         await page.waitForSelector(btn, { visible: true });
         await page.click(btn);
         await page.waitForSelector(`${dlg}[open]`, { timeout: 4000 }).catch(async () => {
