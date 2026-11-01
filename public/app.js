@@ -26,6 +26,7 @@ const prefs = {
   metaRole: store.get("metaRole", ""),
   teamSort: store.get("teamSort", "wr"),
   when: store.get("when", "all"), // À venir : tout, ou seulement le week-end
+  myLeagues: store.get("myLeagues", null), // ligues choisies à la première visite (null = pas encore choisi)
 };
 // Ligues cochées dans la vue courante (À venir et Résultats partagent le même filtre).
 const sel = () => (prefs.view === "teams" ? prefs.teamLeagues : prefs.leagues);
@@ -48,11 +49,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const imgUrl = (u, w = 160) => (u ? `/img?u=${encodeURIComponent(u)}&w=${w}` : "");
 
 // ---------- dates ----------
-const fmtHour = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const fmtWd = new Intl.DateTimeFormat("fr-FR", { weekday: "long" });
-const fmtWdShort = new Intl.DateTimeFormat("fr-FR", { weekday: "short" });
-const fmtDay = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
-const fmtDayShort = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+const LOCALE = window.__lang === "en" ? "en-GB" : "fr-FR";
+const fmtHour = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
+const fmtWd = new Intl.DateTimeFormat(LOCALE, { weekday: "long" });
+const fmtWdShort = new Intl.DateTimeFormat(LOCALE, { weekday: "short" });
+const fmtDay = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "long" });
+const fmtDayShort = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" });
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 function relDay(d) {
@@ -1175,7 +1177,7 @@ function careerFor(key) {
 const chartW = () => Math.max(300, Math.min(1100, document.querySelector("#app")?.clientWidth || innerWidth) - 34);
 let resizeTimer;
 addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (route || prefs.view === "standings") render(); }, 250); });
-const fmtMonth = new Intl.DateTimeFormat("fr-FR", { month: "short", year: "numeric" });
+const fmtMonth = new Intl.DateTimeFormat(LOCALE, { month: "short", year: "numeric" });
 const ROLE_EN = { "Top Laner": "Top", Jungler: "Jungle", "Mid Laner": "Mid", "Bot Laner": "ADC", Support: "Support", Coach: "Coach" };
 function duration(ms) {
   const m = Math.round(ms / (30.44 * 86400e3));
@@ -1859,7 +1861,9 @@ async function paintCenter() {
 const DRAKE_FR = { ocean: "Océan", infernal: "Infernal", mountain: "Montagne", cloud: "Nuage", hextech: "Hextech", chemtech: "Chimtech", elder: "Ancien" };
 
 // ---------- rendu global ----------
+const mine = (slug) => !prefs.myLeagues?.length || prefs.myLeagues.includes(slug);
 function visible(ev) {
+  if (!mine(ev.league) && !isFav(ev)) return false; // un match d'une équipe suivie reste visible
   if (prefs.leagues.length && !prefs.leagues.includes(ev.league)) return false;
   if (prefs.favOnly && !isFav(ev)) return false;
   return true;
@@ -1868,7 +1872,7 @@ function visible(ev) {
 // Puces de ligues : celles qui ont du contenu dans la vue courante.
 function chipLeagues() {
   if (prefs.view === "standings") return standingsData?.leagues || [];
-  if (prefs.view !== "teams") return data.leagues;
+  if (prefs.view !== "teams") return data.leagues.filter((l) => mine(l.slug));
   return (teamsData?.leagues || []).filter((l) => teamsData.teams.some((t) => t.homeLeague === l.slug || t.playingIn.includes(l.slug)));
 }
 
@@ -2264,6 +2268,14 @@ document.addEventListener("click", (e) => {
   if (t.closest("[data-players-all]")) { playersAll = true; render(); return; }
   if (t.closest("#pronoBtn")) { openPronos(); return; }
   if (t.closest("#alertBtn")) { openAlerts(); return; }
+  if (t.closest("#langBtn")) { window.__setLang?.(window.__lang === "en" ? "fr" : "en"); return; }
+  if (t.closest("#themeBtn")) {
+    const order = ["auto", "light", "dark"], cur = window.__themePref?.() || "auto";
+    const next = order[(order.indexOf(cur) + 1) % 3];
+    window.__setTheme?.(next);
+    flash(`Thème : ${{ auto: "automatique (suit le téléphone)", light: "clair", dark: "sombre" }[next]}`);
+    return;
+  }
   const pick = t.closest("[data-pick]");
   if (pick) { sendPick(pick); return; }
   if (t.closest("[data-prono-logout]")) { pronoUser = null; store.set("prono", null); renderPronos(); return; }
@@ -2350,11 +2362,105 @@ document.addEventListener("click", (e) => {
   prefs.when = w.dataset.when; save(); render();
 });
 
+// ---------- « Choisis tes ligues » (première visite, puis depuis le menu) ----------
+const LG_GROUPS = [["international", "Internationales"], ["major", "Ligues majeures"], ["regional", "Ligues régionales et académies"]];
+async function openLeagues() {
+  const d = $("#leagueDialog");
+  const box = $("#leagueBody");
+  if (!d.open) d.showModal();
+  box.innerHTML = `<p class="tm-loading">Chargement…</p>`;
+  const cat = await fetch("/api/leagues").then((r) => r.json()).catch(() => null);
+  if (!cat) { box.innerHTML = `<p class="ts-empty">Liste indisponible.</p>`; return; }
+  const chosen = new Set(prefs.myLeagues?.length ? prefs.myLeagues : cat.leagues.filter((l) => l.default).map((l) => l.slug));
+  const paint = () => {
+    box.innerHTML = `<h2>Choisis tes ligues</h2><p class="al-hint">Le calendrier, les résultats et les alertes ne montreront que celles-ci (plus les matchs de tes équipes suivies). Modifiable à tout moment depuis le menu.</p>
+      ${LG_GROUPS.map(([g, label]) => `<h3 class="al-h">${label}</h3><div class="lg-grid">${cat.leagues.filter((l) => l.group === g).map((l) => `<button type="button" class="lg-pick" data-lgpick="${esc(l.slug)}" aria-pressed="${chosen.has(l.slug)}"><i style="background-image:url('${imgUrl(l.image)}')"></i><span>${esc(l.name)}<small>${esc(l.region)}</small></span></button>`).join("")}</div>`).join("")}
+      <div class="al-actions"><button type="button" class="btn primary" id="lgSave">Enregistrer (${chosen.size})</button><button type="button" class="btn ghost" id="lgAll">Tout cocher</button></div>`;
+    $$("[data-lgpick]", box).forEach((b) => b.addEventListener("click", () => { const k = b.dataset.lgpick; chosen.has(k) ? chosen.delete(k) : chosen.add(k); paint(); }));
+    $("#lgAll").onclick = () => { cat.leagues.forEach((l) => chosen.add(l.slug)); paint(); };
+    $("#lgSave").onclick = () => {
+      prefs.myLeagues = chosen.size === cat.leagues.length ? [] : [...chosen];
+      prefs.leagues = prefs.leagues.filter(mine);
+      save(); d.close(); render();
+    };
+  };
+  paint();
+}
+document.addEventListener("click", (e) => { if (e.target.closest?.("#leaguesBtn")) { setMenu(false); openLeagues(); } });
+
+// ---------- accessibilité : liens « div » atteignables au clavier, onglets aux flèches ----------
+const a11yObserver = new MutationObserver(() => {
+  for (const el of document.querySelectorAll("[data-plink]:not([tabindex]), [data-goto]:not(button):not([tabindex])")) { el.tabIndex = 0; el.setAttribute("role", "link"); }
+});
+a11yObserver.observe(document.body, { childList: true, subtree: true });
+document.addEventListener("keydown", (e) => {
+  const el = e.target;
+  if ((e.key === "Enter" || e.key === " ") && el.matches?.("[data-plink][role=link], [data-goto][role=link]")) { e.preventDefault(); el.click(); return; }
+  // Onglets : flèches gauche / droite entre les onglets d'un même groupe.
+  if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && el.getAttribute?.("role") === "tab") {
+    const tabs = [...el.closest("[role=tablist]").querySelectorAll("[role=tab]")];
+    const next = tabs[(tabs.indexOf(el) + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    next.focus(); next.click(); e.preventDefault();
+  }
+});
+
+// ---------- recherche globale (Ctrl K / « / ») ----------
+let srResults = [], srIndex = 0, srTimer = null, srSeq = 0;
+function openSearch() {
+  const d = $("#searchDialog");
+  if (!d.open) d.showModal();
+  $("#srInput").value = ""; srResults = []; paintSearch();
+  setTimeout(() => $("#srInput").focus(), 30);
+}
+function paintSearch(loading = false) {
+  const q = $("#srInput").value.trim();
+  const list = $("#srList");
+  if (q.length < 2) { list.innerHTML = `<li class="sr-empty">Tape au moins 2 lettres.</li>`; return; }
+  if (loading && !srResults.length) { list.innerHTML = `<li class="sr-empty">Recherche…</li>`; return; }
+  if (!srResults.length) { list.innerHTML = `<li class="sr-empty">Aucun résultat pour « ${esc(q)} ».</li>`; return; }
+  list.innerHTML = srResults.map((r, i) => `<li role="option" id="sr${i}" aria-selected="${i === srIndex}" data-sr="${i}">${r.img}<span><b>${esc(r.label)}</b><small>${esc(r.sub)}</small></span><em>${r.kind}</em></li>`).join("");
+  $("#srInput").setAttribute("aria-activedescendant", `sr${srIndex}`);
+  $(`#sr${srIndex}`)?.scrollIntoView({ block: "nearest" });
+}
+async function runSearch() {
+  const q = $("#srInput").value.trim(), seq = ++srSeq;
+  if (q.length < 2) { srResults = []; paintSearch(); return; }
+  paintSearch(true);
+  const d = await fetch(`/api/search?q=${encodeURIComponent(q)}`).then((r) => r.json()).catch(() => ({}));
+  if (seq !== srSeq) return; // une frappe plus récente a déjà relancé
+  srResults = [
+    ...(d.teams || []).map((t) => ({ kind: "Équipe", label: t.name, sub: t.code, img: logo(t, "sr-img"), href: teamHref(t.slug) })),
+    ...(d.players || []).map((p) => ({ kind: "Joueur", label: p.name, sub: `${p.team} · ${ROLE_FR[p.role] || ""}`, img: p.image ? `<img class="sr-img round" src="${imgUrl(p.image)}" alt="">` : `<span class="sr-img round"></span>`, href: playerHref(p.name, p.id) })),
+    ...(d.champions || []).map((c) => ({ kind: "Champion", label: c.name, sub: "Stats en compétition", img: champImg(c, "sr-img"), href: champHref(c) })),
+  ];
+  srIndex = 0; paintSearch();
+}
+function pickSearch(i) {
+  const r = srResults[i];
+  if (!r) return;
+  $("#searchDialog").close();
+  go(r.href);
+}
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+  if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) { e.preventDefault(); openSearch(); return; }
+  if (!$("#searchDialog").open || e.target.id !== "srInput") return;
+  if (e.key === "ArrowDown") { e.preventDefault(); srIndex = Math.min(srResults.length - 1, srIndex + 1); paintSearch(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); srIndex = Math.max(0, srIndex - 1); paintSearch(); }
+  else if (e.key === "Enter") { e.preventDefault(); pickSearch(srIndex); }
+});
+document.addEventListener("input", (e) => { if (e.target.id === "srInput") { clearTimeout(srTimer); srTimer = setTimeout(runSearch, 160); } });
+document.addEventListener("click", (e) => {
+  if (e.target.closest?.("#searchBtn")) { setMenu?.(false); openSearch(); return; }
+  const li = e.target.closest?.("[data-sr]");
+  if (li) { e.preventDefault(); pickSearch(+li.dataset.sr); }
+});
+
 // Photo de joueur introuvable : on la masque (pas d'onerror en ligne, la CSP l'interdit).
 document.addEventListener("error", (e) => { if (e.target.matches?.(".tm-ph, .pr-ph")) e.target.style.visibility = "hidden"; }, true);
 
 renderChrome();
-load();
+load().then(() => { if (prefs.myLeagues == null && !deepLink) openLeagues(); });
 setInterval(() => { if (teamsData) loadTeams(); }, 30 * 60e3);
 setInterval(load, 30e3);
 setInterval(pollLive, 15e3);

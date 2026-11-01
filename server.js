@@ -17,7 +17,9 @@ const PORT = Number(process.env.PORT || 3005);
 const API = "https://esports-api.lolesports.com/persisted/gw";
 const API_KEY = process.env.LOLESPORTS_API_KEY || "0TvQnueqKa5mxJntVWt0w4LpLfEkrV1Ta8rQBb9Z";
 const LEAGUES = (process.env.LEAGUES ||
-  "worlds,msi,first_stand,ewc_lol,lec,lfl,emea_masters,lck,lpl,lcs,lta_n,lta_s,lta_cross,lcp,cblol-brazil,kespa_cup")
+  "worlds,msi,first_stand,ewc_lol,lec,lfl,emea_masters,lck,lpl,lcs,lta_n,lta_s,lta_cross,lcp,cblol-brazil,kespa_cup," +
+  // ligues régionales européennes (ERL) et académies : visibles seulement si l'utilisateur les choisit
+  "primeleague,les,nlc,rift_legends,lit,hitpoint_masters,roadoflegends,turkiye-sampiyonluk-ligi,lck_challengers_league")
   .split(",").map((s) => s.trim()).filter(Boolean);
 const SCHEDULE_MINUTES = Number(process.env.SCHEDULE_MINUTES || 3);
 const LIVE_SECONDS = Number(process.env.LIVE_SECONDS || 45);
@@ -798,6 +800,12 @@ app.use("/img", limit("img", 600));
 // API : le navigateur revalide toujours (ETag → 304 si rien n'a changé) au lieu de deviner une durée de cache.
 app.use("/api", (req, res, next) => { res.set("Cache-Control", "no-cache"); next(); });
 
+// Toutes les ligues suivies par le serveur, par groupe, pour l'écran « Choisis tes ligues ».
+app.get("/api/leagues", (req, res) => {
+  const all = LEAGUES.map((s) => state.leagues.get(s)).filter(Boolean);
+  const group = (l) => (INTL.includes(l.slug) ? "international" : MAJOR.includes(l.slug) ? "major" : "regional");
+  res.json({ leagues: all.map(({ slug, name, image, region }) => ({ slug, name, image, region, group: group({ slug }), default: MAJOR.includes(slug) })) });
+});
 app.get("/api/schedule", (req, res) => {
   const events = [...state.events.values()]
     .sort((a, b) => a.start.localeCompare(b.start))
@@ -1674,7 +1682,10 @@ function aggPlayer(rows) {
 // ---------- modèle Elo : probabilité de victoire ----------
 // Un Elo par game (une série 2-1 compte comme deux victoires et une défaite), toutes ligues suivies confondues.
 // Point de départ selon la ligue d'origine de l'équipe : les matchs internationaux font ensuite le lien entre régions.
-const ELO_PRIOR = { lck: 1650, lpl: 1650, kespa_cup: 1620, lec: 1560, lcs: 1500, lta_n: 1500, lcp: 1470, "cblol-brazil": 1440, lta_s: 1440, lfl: 1380, emea_masters: 1380 };
+const ELO_PRIOR = { lck: 1650, lpl: 1650, kespa_cup: 1620, lec: 1560, lcs: 1500, lta_n: 1500, lcp: 1470, "cblol-brazil": 1440, lta_s: 1440, lfl: 1380, emea_masters: 1380,
+  lck_challengers_league: 1420, primeleague: 1340, les: 1340, nlc: 1320, rift_legends: 1320, lit: 1300, hitpoint_masters: 1300, roadoflegends: 1280, "turkiye-sampiyonluk-ligi": 1330 };
+// Ligues proposées par défaut à la première visite (le reste se coche dans « Choisis tes ligues »).
+const MAJOR = ["worlds", "msi", "first_stand", "ewc_lol", "lec", "lfl", "emea_masters", "lck", "lpl", "lcs", "lta_n", "lta_s", "lta_cross", "lcp", "cblol-brazil", "kespa_cup"];
 const INTL = ["worlds", "msi", "first_stand", "ewc_lol", "lta_cross"];
 const winProb = (ra, rb) => 1 / (1 + 10 ** ((rb - ra) / 400));
 function seriesProb(p, bo) {
@@ -2162,7 +2173,9 @@ app.get("/api/search", (req, res) => {
     .filter((t) => state.lastMatch.has(teamKey(t)))
     .sort((a, b) => (slugify(b.code) === q) - (slugify(a.code) === q) || (state.lastMatch.get(teamKey(b))?.at || "").localeCompare(state.lastMatch.get(teamKey(a))?.at || "")).slice(0, 8)
     .map((t) => ({ slug: t.slug, code: t.code, name: t.name, image: t.image }));
-  res.json({ players, teams });
+  const champions = Object.entries(state.champions.names).filter(([id, name]) => slugify(name).includes(q) || slugify(id).includes(q))
+    .sort((a, b) => slugify(a[1]).indexOf(q) - slugify(b[1]).indexOf(q)).slice(0, 6).map(([id]) => champion(id));
+  res.json({ players, teams, champions });
 });
 
 // ---------- centre du match en direct ----------
