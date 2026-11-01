@@ -48,12 +48,11 @@ git switch --detach <sha-qui-marchait> && FORCE=1 scripts/deploy.sh && git switc
 
 `data/` n'est pas versionné : en cas de corruption, restaurer depuis `/root/backups/recall` (`scripts/backup.sh`).
 
-## Réglages GitHub à faire une fois (Settings → Branches → Add rule sur `main`)
+## Réglages GitHub
 
-- Require a pull request before merging (0 approbation requise si on est seul).
-- Require status checks to pass → cocher `tests`.
-- Do not allow force pushes / deletions.
 - Settings → General → Pull Requests : autoriser seulement **Squash merging**, cocher *Automatically delete head branches*.
+- **Pas de protection de branche** : sur un dépôt privé, GitHub la réserve aux comptes Pro. Rien n'empêche donc techniquement
+  un push direct sur `main` ou la fusion d'une PR rouge : la règle tient par discipline (et `deploy.sh` exige `main` = `origin/main`).
 
 ## Aller plus loin (optionnel)
 
