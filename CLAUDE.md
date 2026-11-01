@@ -11,7 +11,9 @@ Ces règles valent pour tout le monde : humains et agents.
 - Messages de commit en français, à l'impératif ou en résumé de ce qui change pour l'utilisateur
   (`Classements : tri par présence`, `Corrige le premier sang côté rouge`). Le « pourquoi » dans le corps si ce n'est pas évident.
 - Avant d'ouvrir la PR : `npm test` vert, et `scripts/flows.sh` si le front a changé.
-- Fusion dans `main` par PR (squash), puis `scripts/deploy.sh` depuis `main` à jour. Rien n'est déployé automatiquement.
+- Fusion dans `main` par PR (squash). **Toute fusion dans `main` est suivie immédiatement d'un déploiement** :
+  `git switch main && git pull && scripts/deploy.sh`. Rien n'est automatique, mais `main` = la prod, toujours.
+  Une PR qu'on ne veut pas encore mettre en ligne ne se fusionne pas.
 - Ne jamais `push --force` sur `main`, ne jamais réécrire un historique déjà poussé.
 
 ## Invariants à ne pas casser
