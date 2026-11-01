@@ -501,14 +501,10 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
   }
 
   /* en-tête : logo centré, burger à droite, sans bordure — le flou s'estompe vers le bas */
-  .top { display: grid; grid-template-columns: 48px 1fr 48px; gap: 0; padding: calc(10px + env(safe-area-inset-top)) 14px 12px; border-bottom: 0; }
-  /* le flou s'arrête net au bord de l'en-tête : un dégradé de flou laissait une bande à moitié floue sur le contenu */
-  /* En-tête : fond PLEIN porté par .top lui-même (élément collant en haut de page). iOS 26 ajoute son propre flou dégradé
-     sous la barre d'état, sauf s'il trouve une couleur pleine sur l'élément fixe/collant du haut : il teinte alors la barre
-     avec. Un fond transparent (couleur sur ::before ou un calque à part) déclenchait ce flou par-dessus le logo. */
-  .top::before { display: none; }
-  .top { background: var(--bg); box-shadow: 0 1px 0 rgb(var(--ov) / .07); }
-  .burger { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  .top { display: grid; grid-template-columns: 48px 1fr 48px; gap: 0; padding: calc(22px + env(safe-area-inset-top)) 14px 12px; border-bottom: 0; }
+  /* +12 px en haut : iOS 26 pose son propre flou dégradé sous la barre d'état, plus haut que la zone sûre ; le logo en sort */
+  /* verre liquide d'origine : flou translucide qui s'estompe vers le bas */
+  .top::before { background: rgba(8, 9, 11, .55) !important; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); bottom: -14px; }
   .mark { grid-column: 2; justify-self: center; gap: 10px; padding: 8px 18px; }
   .mark svg { width: 24px; height: 24px; }
   .mark span { font-size: 23px; }
