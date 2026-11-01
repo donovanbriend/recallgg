@@ -67,7 +67,7 @@
     "Tape au moins 2 lettres.": "Type at least 2 letters.", "Recherche…": "Searching…", "Équipe": "Team", "Joueur": "Player", "Champion": "Champion",
     "Stats en compétition": "Competitive stats", "Équipe, joueur, champion…": "Team, player, champion…", "Chercher une équipe ou un joueur": "Search a team or player",
     "Heures affichées dans ton fuseau · données lolesports.com": "Times shown in your time zone · data from lolesports.com",
-    "Langue": "Language", "Français": "French", "À déf.": "TBD", "Prochain match —": "Next match —", "Ton équipe joue —": "Your team plays —",
+    "Pas de match aujourd'hui.": "No match today.", "Langue": "Language", "Français": "French", "À déf.": "TBD", "Prochain match —": "Next match —", "Ton équipe joue —": "Your team plays —",
     "Mes ligues": "My leagues", "Choisir les ligues affichées": "Choose displayed leagues", "Choisis tes ligues": "Choose your leagues",
     "Internationales": "International", "Ligues majeures": "Major leagues", "Ligues régionales et académies": "Regional leagues and academies", "Tout cocher": "Select all",
     "Le calendrier, les résultats et les alertes ne montreront que celles-ci (plus les matchs de tes équipes suivies). Modifiable à tout moment depuis le menu.": "Schedule, results and alerts will only show these (plus your followed teams' matches). Change it anytime from the menu.",

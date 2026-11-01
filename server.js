@@ -12,6 +12,7 @@ import webpush from "web-push";
 import { Resvg } from "@resvg/resvg-js";
 import sharp from "sharp";
 import compression from "compression";
+import { isoTen, stripTag, sideScore, pickWinner, pubTeam, swissTree, winProb, seriesProb, slugify, mean, round, pctR, isoWeek, scorePick as scorePickPure } from "./lib/pure.js";
 
 const PORT = Number(process.env.PORT || 3005);
 const API = "https://esports-api.lolesports.com/persisted/gw";
@@ -396,15 +397,7 @@ async function liveStats(matchId, entry) {
 
 // ---------- games terminées : résumé (2 appels au flux : début + état final) ----------
 
-const isoTen = (ms) => { const d = new Date(ms); d.setUTCSeconds(Math.floor(d.getUTCSeconds() / 10) * 10, 0); return d.toISOString(); };
-const stripTag = (name) => name.replace(/^\S+\s+/, "");
 // Pas de vainqueur par game dans l'API : celui qui a détruit le plus de structures l'emporte (nexus compris).
-const sideScore = (t) => [t.inhibitors, t.towers, t.kills, t.gold];
-function pickWinner(a, b) {
-  const x = sideScore(a), y = sideScore(b);
-  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i] ? 0 : 1;
-  return 0;
-}
 
 async function summarizeGame(game, match, ctx) {
   const first = await gameWindow(game.id);
@@ -604,7 +597,6 @@ function wantsMatch(s, ev) {
   return ev.teams.some((t) => s.favs.includes(t.code) && !muted.includes(t.code)) || (s.leagues || []).includes(ev.league);
 }
 // Semaine ISO (clé du récap du lundi).
-const isoWeek = (d) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - day); const y = new Date(Date.UTC(x.getUTCFullYear(), 0, 1)); return `${x.getUTCFullYear()}-W${Math.ceil(((x - y) / 86400e3 + 1) / 7)}`; };
 // Récap du lundi : résultats de la semaine passée pour les équipes / ligues de l'abonné.
 function digestFor(s) {
   const since = Date.now() - 7 * 86400e3;
@@ -1027,35 +1019,9 @@ async function currentTournament(slug) {
   const t = list[0];
   return t ? { id: t.id, slug: t.slug, label: tournamentLabel(t.slug, slug), start: t.startDate, end: t.endDate, ongoing: t.endDate >= today } : null;
 }
-const pubTeam = (t) => ({ code: t.code, name: t.name, image: t.image });
 
 // Arbre du système suisse : les matchs arrivent dans l'ordre chronologique (ids croissants). On rejoue les
 // résultats pour savoir dans quel groupe de bilan (1-0, 0-1, 2-1…) se jouait chaque match, ronde par ronde.
-function swissTree(matches) {
-  const rec = new Map(), team = new Map(), busy = new Set();
-  const get = (code) => rec.get(code) || { w: 0, l: 0 };
-  const rounds = [];
-  const pool = (r, w, l) => {
-    const round = (rounds[r] ||= { n: r + 1, pools: [] });
-    let p = round.pools.find((x) => x.w === w && x.l === l);
-    if (!p) round.pools.push((p = { w, l, matches: [], waiting: [] }));
-    return p;
-  };
-  const sorted = [...matches].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
-  for (const m of sorted) {
-    if (m.teams.some((t) => !t.code || t.code === "TBD")) continue;
-    for (const t of m.teams) team.set(t.code, pubTeam(t));
-    const r0 = get(m.teams[0].code);
-    pool(r0.w + r0.l, r0.w, r0.l).matches.push({ id: m.id, state: m.state, teams: m.teams.map((t) => ({ code: t.code, image: t.image, wins: t.wins, outcome: t.outcome })) });
-    if (m.state === "completed") for (const t of m.teams) { const x = { ...get(t.code) }; if (t.outcome === "win") x.w++; else x.l++; rec.set(t.code, x); }
-    else for (const t of m.teams) busy.add(t.code);
-  }
-  // Équipes encore en lice dont l'adversaire n'est pas connu : elles attendent dans leur groupe.
-  for (const [code, x] of rec) if (x.w < 3 && x.l < 3 && !busy.has(code)) pool(x.w + x.l, x.w, x.l).waiting.push(team.get(code));
-  for (const r of rounds) r?.pools.sort((a, b) => b.w - a.w);
-  const out = (pred) => [...rec].filter(([, x]) => pred(x)).map(([code, x]) => ({ ...team.get(code), w: x.w, l: x.l })).sort((a, b) => b.w - a.w || a.l - b.l);
-  return { tree: rounds.filter(Boolean), qualified: out((x) => x.w >= 3), eliminated: out((x) => x.l >= 3).sort((a, b) => b.w - a.w) };
-}
 function stageView(stage) {
   const sections = stage.sections.map((sec) => {
     const matches = sec.matches.map((m) => ({
@@ -1302,20 +1268,9 @@ function bonusResult(matchId) {
   if (!g) return null;
   return { fb: g.firsts?.blood || null, long: g.play || g.dur ? (gdur(g) >= 1800 ? "plus" : "moins") : null };
 }
-// Points d'un prono, et le détail (pour les badges).
-function scorePick(p, m, pre) {
-  const win = m.teams.find((t) => t.outcome === "win");
-  if (!win) return null;
-  const lose = m.teams.find((t) => t !== win);
-  const score = `${win.wins ?? 0}-${lose.wins ?? 0}`;
-  const good = p.winner === win.code, exact = good && !!p.score && p.score === score;
-  const b = p.bonus ? bonusResult(m.id) : null;
-  const fb = !!(b?.fb && p.bonus?.fb && p.bonus.fb === b.fb), long = !!(b?.long && p.bonus?.long && p.bonus.long === b.long);
-  // « Contre le modèle » : bon prono alors que le modèle donnait l'autre équipe favorite (≥ 60 %).
-  const fav = pre && pre.p !== 0.5 ? (pre.p > 0.5 ? pre.a : pre.b) : null;
-  const upset = good && fav && fav !== p.winner && Math.max(pre.p, 1 - pre.p) >= 0.6;
-  return { good, exact, fb, long, upset, points: (good ? 1 : 0) + (exact ? 1 : 0) + (fb ? 1 : 0) + (long ? 1 : 0) };
-}
+// Points d'un prono (logique pure dans lib/pure.js) ; le bonus se lit sur la game 1 déjà analysée.
+const scorePick = (p, m, pre) => scorePickPure(p, m, pre, p.bonus ? bonusResult(m.id) : null);
+
 const BADGES = [
   ["streak5", "En feu", "5 bons pronos d'affilée", (x) => x.best >= 5],
   ["streak10", "Inarrêtable", "10 bons pronos d'affilée", (x) => x.best >= 10],
@@ -1650,8 +1605,6 @@ function rowsOf(pred) {
   }
   return rows.sort((a, b) => b.g.start.localeCompare(a.g.start));
 }
-const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-const round = (n, d = 1) => (n == null ? null : +n.toFixed(d));
 // Stats agrégées d'un joueur sur un lot de games (mêmes noms que le classement des joueurs).
 function aggPlayer(rows) {
   const sum = (f) => rows.reduce((n, r) => n + f(r), 0);
@@ -1687,12 +1640,6 @@ const ELO_PRIOR = { lck: 1650, lpl: 1650, kespa_cup: 1620, lec: 1560, lcs: 1500,
 // Ligues proposées par défaut à la première visite (le reste se coche dans « Choisis tes ligues »).
 const MAJOR = ["worlds", "msi", "first_stand", "ewc_lol", "lec", "lfl", "emea_masters", "lck", "lpl", "lcs", "lta_n", "lta_s", "lta_cross", "lcp", "cblol-brazil", "kespa_cup"];
 const INTL = ["worlds", "msi", "first_stand", "ewc_lol", "lta_cross"];
-const winProb = (ra, rb) => 1 / (1 + 10 ** ((rb - ra) / 400));
-function seriesProb(p, bo) {
-  if (bo === 3) return p * p * (3 - 2 * p);
-  if (bo === 5) return p ** 3 * (10 - 15 * p + 6 * p * p);
-  return p;
-}
 function rateAll() {
   const ratings = new Map(), played = new Map(), pre = new Map(), hist = new Map();
   const list = [...state.completed.values()].sort((a, b) => a.start.localeCompare(b.start));
@@ -1732,7 +1679,6 @@ function eloRank(key) {
 
 // ---------- pages joueur / équipe ----------
 
-const slugify = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 // Index des joueurs vus en game : id → { name, team, role, last }. Recalculé quand le nombre de games change.
 let playerIdx = { n: -1, map: new Map() };
 function playerIndex() {
@@ -2388,7 +2334,6 @@ async function gamesOf(scope) {
   const { tournament, ids } = await tournamentMatches(scope);
   return { tournament, games: allGames().filter((g) => ids.has(g.match)) };
 }
-const pctR = (n, d) => (d ? Math.round((n / d) * 100) : null);
 function statsOf(games) {
   const rows = rowsOf((p, t, g) => games.has(g));
   const n = games.size;

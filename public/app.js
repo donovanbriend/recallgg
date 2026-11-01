@@ -2372,6 +2372,8 @@ async function openLeagues() {
   const cat = await fetch("/api/leagues").then((r) => r.json()).catch(() => null);
   if (!cat) { box.innerHTML = `<p class="ts-empty">Liste indisponible.</p>`; return; }
   const chosen = new Set(prefs.myLeagues?.length ? prefs.myLeagues : cat.leagues.filter((l) => l.default).map((l) => l.slug));
+  // Fermer sans enregistrer à la première visite = garder la sélection par défaut (sinon la fenêtre reviendrait à chaque visite).
+  d.addEventListener("close", () => { if (prefs.myLeagues == null) { prefs.myLeagues = cat.leagues.filter((l) => l.default).map((l) => l.slug); save(); render(); } }, { once: true });
   const paint = () => {
     box.innerHTML = `<h2>Choisis tes ligues</h2><p class="al-hint">Le calendrier, les résultats et les alertes ne montreront que celles-ci (plus les matchs de tes équipes suivies). Modifiable à tout moment depuis le menu.</p>
       ${LG_GROUPS.map(([g, label]) => `<h3 class="al-h">${label}</h3><div class="lg-grid">${cat.leagues.filter((l) => l.group === g).map((l) => `<button type="button" class="lg-pick" data-lgpick="${esc(l.slug)}" aria-pressed="${chosen.has(l.slug)}"><i style="background-image:url('${imgUrl(l.image)}')"></i><span>${esc(l.name)}<small>${esc(l.region)}</small></span></button>`).join("")}</div>`).join("")}
