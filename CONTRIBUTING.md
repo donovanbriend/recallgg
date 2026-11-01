@@ -15,7 +15,7 @@ git push -u origin feat/alertes-par-joueur
 
 Puis sur GitHub : **Compare & pull request** → la CI lance `npm test` → relire le diff → **Squash and merge** → supprimer la branche.
 
-Déployer ensuite depuis l'hôte :
+**Toujours déployer juste après la fusion** (`main` doit toujours être ce qui tourne en prod) :
 
 ```sh
 git switch main && git pull
@@ -25,6 +25,8 @@ scripts/deploy.sh
 ## Le déploiement n'est pas automatique
 
 Un push sur `main` (ou une fusion de PR) **ne met rien en ligne**. Seul `scripts/deploy.sh`, lancé à la main sur l'hôte Proxmox, déploie.
+C'est un choix : pas de déploiement automatique, mais **chaque fusion est suivie d'un déploiement**, sans attendre.
+Si un changement ne doit pas encore partir en prod, on ne fusionne pas sa PR.
 Il refuse de partir si :
 
 - les tests échouent ;
@@ -53,8 +55,3 @@ git switch --detach <sha-qui-marchait> && FORCE=1 scripts/deploy.sh && git switc
 - Settings → General → Pull Requests : autoriser seulement **Squash merging**, cocher *Automatically delete head branches*.
 - **Pas de protection de branche** : sur un dépôt privé, GitHub la réserve aux comptes Pro. Rien n'empêche donc techniquement
   un push direct sur `main` ou la fusion d'une PR rouge : la règle tient par discipline (et `deploy.sh` exige `main` = `origin/main`).
-
-## Aller plus loin (optionnel)
-
-Pour déployer automatiquement après fusion, l'option la plus simple ici : un timer systemd sur l'hôte qui, toutes les 5 min,
-fait `git fetch` et lance `scripts/deploy.sh` si `origin/main` a bougé. Pas de port ouvert, pas de runner GitHub à maintenir.
