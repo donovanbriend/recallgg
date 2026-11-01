@@ -27,7 +27,6 @@ img { display: block; }
 /* Le flou est porté par un pseudo-élément : sur .top, backdrop-filter piégerait la barre d'onglets et le menu (position: fixed). */
 .top::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--bg) 85%, transparent);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-.top-blur { display: none; }
 .mark { display: flex; align-items: center; gap: 8px; text-decoration: none; }
 .mark svg { width: 20px; height: 20px; fill: var(--ink); }
 .mark span { font: 800 18px/1 var(--display); letter-spacing: -.01em; }
@@ -504,11 +503,11 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
   /* en-tête : logo centré, burger à droite, sans bordure — le flou s'estompe vers le bas */
   .top { display: grid; grid-template-columns: 48px 1fr 48px; gap: 0; padding: calc(10px + env(safe-area-inset-top)) 14px 12px; border-bottom: 0; }
   /* le flou s'arrête net au bord de l'en-tête : un dégradé de flou laissait une bande à moitié floue sur le contenu */
-  /* En-tête opaque, sans backdrop-filter : sur Safari iOS, le flou (même dans un élément à part) laissait un halo flou sur le logo
-     et le burger. .top-blur = fond plein derrière l'en-tête. Hauteur = 10 + 46 (burger) + 12 + encoche. */
+  /* En-tête : fond PLEIN porté par .top lui-même (élément collant en haut de page). iOS 26 ajoute son propre flou dégradé
+     sous la barre d'état, sauf s'il trouve une couleur pleine sur l'élément fixe/collant du haut : il teinte alors la barre
+     avec. Un fond transparent (couleur sur ::before ou un calque à part) déclenchait ce flou par-dessus le logo. */
   .top::before { display: none; }
-  .top-blur { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 19; height: calc(68px + env(safe-area-inset-top)); pointer-events: none;
-    background: var(--bg); box-shadow: 0 1px 0 rgb(var(--ov) / .07); }
+  .top { background: var(--bg); box-shadow: 0 1px 0 rgb(var(--ov) / .07); }
   .burger { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
   .mark { grid-column: 2; justify-self: center; gap: 10px; padding: 8px 18px; }
   .mark svg { width: 24px; height: 24px; }
