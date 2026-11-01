@@ -9,10 +9,12 @@ const failures = [];
 let page, dev;
 
 async function step(label, fn) {
+  if (process.env.ONLY && !label.includes(process.env.ONLY)) return;
   try { await fn(); console.log(`✓ ${dev} · ${label}`); }
   catch (err) {
     failures.push(`${dev} · ${label} : ${err.message}`); console.log(`✗ ${dev} · ${label} : ${err.message}`);
     // Capture de l'écran au moment de l'échec, si un dossier /out est monté.
+    if (/timed out/.test(err.message)) await whereStuck().catch((e) => console.log("   débogueur : " + e.message));
     if (require("fs").existsSync("/out")) await page.screenshot({ path: `/out/echec-${dev}-${failures.length}.png` }).catch(() => {});
   }
 }
@@ -22,6 +24,24 @@ async function tool(id) { // bouton de la barre d'outils, dans le menu burger su
   if (dev === "mobile") { await page.click("#menuBtn"); await wait(400); }
   else if (await page.$(`#morePanel ${id}`) && !(await page.$(".tools.more-open"))) { await page.click("#moreBtn"); await wait(300); } // bureau : rangé sous « Plus »
   await page.click(id);
+  await settle();
+}
+// Une fenêtre (feuille) s'ouvre avec une animation : cliquer pendant qu'elle monte rate la cible.
+async function settle() {
+  await page.waitForFunction(() => { const d = document.querySelector("dialog[open]"); return !d || d.getAnimations({ subtree: true }).every((a) => a.playState !== "running"); }, { timeout: 3000 }).catch(() => {});
+  await wait(120);
+}
+// Page figée ? Le débogueur peut l'interrompre même dans une boucle infinie : on affiche où elle tourne.
+async function whereStuck() {
+  const cdp = await page.createCDPSession();
+  const paused = new Promise((ok) => cdp.once("Debugger.paused", ok));
+  await cdp.send("Debugger.enable");
+  await cdp.send("Debugger.pause");
+  const ev = await Promise.race([paused, wait(3000).then(() => null)]);
+  if (ev) console.log("   page figée dans : " + ev.callFrames.slice(0, 6).map((f) => `${f.functionName || "(anonyme)"} ${f.url.split("/").pop()}:${f.location.lineNumber + 1}`).join(" < "));
+  else console.log("   (le débogueur n'a pas pu interrompre la page)");
+  await cdp.send("Debugger.resume").catch(() => {});
+  await cdp.detach().catch(() => {});
 }
 async function fresh(prefs = {}) {
   await page.goto(BASE + "/", { waitUntil: "networkidle0" });
@@ -31,12 +51,17 @@ async function fresh(prefs = {}) {
 }
 
 (async () => {
-  const browser = await puppeteer.launch({ args: ["--no-sandbox"] });
+  // Notifications web : seulement sur une origine sécurisée. Le serveur de test est en HTTP sur le réseau local → on le déclare sûr.
+  const browser = await puppeteer.launch({ args: ["--no-sandbox", `--unsafely-treat-insecure-origin-as-secure=${BASE}`], protocolTimeout: 20000 }); // une étape cassée échoue vite
   for (const [w, h, d] of [[1280, 900, "bureau"], [390, 844, "mobile"]]) {
     dev = d;
     page = await browser.newPage();
     await page.setViewport({ width: w, height: h });
+    page.setDefaultTimeout(8000);
     page.on("pageerror", (e) => failures.push(`${dev} · erreur JS : ${e.message}`));
+    page.on("error", (e) => console.log(`   ⚠ onglet planté : ${e.message}`));
+    // Confirmations du site (« Quitter cette ligue privée ? ») : on accepte, comme l'utilisateur. Sans réponse, elles figent l'onglet.
+    page.on("dialog", async (d) => { if (d.type() !== "confirm") console.log(`   ⚠ boîte native ${d.type()} : ${d.message()}`); await d.accept().catch(() => {}); });
     const nick = `Test${d === "mobile" ? "M" : "B"}${Date.now() % 100000}`;
 
     await step("première visite : choix des ligues, la LCK disparaît du calendrier", async () => {

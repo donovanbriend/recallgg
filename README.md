@@ -16,9 +16,10 @@ En ligne sur https://recall.miraki.fr — conteneur `faille` sur CT100 (`/opt/fa
 ## Commandes
 
 ```sh
-npm test                 # tests unitaires (node:test, fonctions pures serveur et front)
+npm test                 # 70 tests (node:test) : le vrai serveur sans réseau (pronos, alertes, pauses, Elo, wiki, API, sécurité) + le front
+scripts/flows.sh         # 18 scénarios cliqués (pronos, ligues, thème, langue, recherche, alertes) contre un serveur jetable — jamais la prod
 scripts/e2e.sh           # test de bout en bout dans un Chrome headless sur CT100 (BASE=… pour viser un autre serveur)
-scripts/deploy.sh        # déploie les fichiers suivis par git sur CT100, attend /healthz
+scripts/deploy.sh        # lance npm test (annule si échec), déploie les fichiers suivis par git sur CT100, attend /healthz
 scripts/backup.sh        # sauvegarde data/ et config/ dans /root/backups/recall (14 gardées)
 PORT=3999 node server.js # serveur local (avec une copie de data/, push.json vidé)
 ```
