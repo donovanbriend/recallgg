@@ -67,15 +67,21 @@
     "Tape au moins 2 lettres.": "Type at least 2 letters.", "Recherche…": "Searching…", "Équipe": "Team", "Joueur": "Player", "Champion": "Champion",
     "Stats en compétition": "Competitive stats", "Équipe, joueur, champion…": "Team, player, champion…", "Chercher une équipe ou un joueur": "Search a team or player",
     "Heures affichées dans ton fuseau · données lolesports.com": "Times shown in your time zone · data from lolesports.com",
-    "Langue": "Language", "Français": "French",
+    "Langue": "Language", "Français": "French", "À déf.": "TBD", "Prochain match —": "Next match —", "Ton équipe joue —": "Your team plays —",
+    "Mes ligues": "My leagues", "Choisir les ligues affichées": "Choose displayed leagues", "Choisis tes ligues": "Choose your leagues",
+    "Internationales": "International", "Ligues majeures": "Major leagues", "Ligues régionales et académies": "Regional leagues and academies", "Tout cocher": "Select all",
+    "Le calendrier, les résultats et les alertes ne montreront que celles-ci (plus les matchs de tes équipes suivies). Modifiable à tout moment depuis le menu.": "Schedule, results and alerts will only show these (plus your followed teams' matches). Change it anytime from the menu.",
+    "QUARTS DE FINALE": "QUARTERFINALS", "Quarts de finale": "Quarterfinals", "Demi-finales": "Semifinals", "Finale": "Final", "Système suisse": "Swiss stage", "Saison régulière": "Regular season",
   };
   var P = [
     [/^dans (\d+) j (\d+) h$/, "in $1d $2h"], [/^dans (\d+) h (\d+)$/, "in $1h $2"], [/^dans (\d+):(\d+)$/, "in $1:$2"], [/^dans (\d+) min$/, "in $1 min"], [/^imminent$/, "starting"],
     [/^(\d+) en direct$/, "$1 live"], [/^(\d+) matchs? à venir$/, "$1 upcoming"], [/^Tous les matchs sont joués$/, "All matches played"],
-    [/^Pas de match aujourd'hui(.*)$/, "No match today$1"], [/^À jour · (.*)$/, "Up to date · $1"], [/^(\d+) games? analysées?\.$/, "$1 games analysed."],
+[/^À jour · (.*)$/, "Up to date · $1"], [/^(\d+) games? analysées?\.$/, "$1 games analysed."],
     [/^il y a (\d+) (s|min|h|j)$/, function (m, n, u) { return n + " " + ({ s: "s", min: "min", h: "h", j: "d" })[u] + " ago"; }],
     [/^(Aujourd'hui|Demain|Hier) — (.*)$/, function (m, d, r) { return { "Aujourd'hui": "Today", Demain: "Tomorrow", Hier: "Yesterday" }[d] + " — " + r; }],
     [/^Le modèle voit$/, "The model sees"], [/^modèle (.*)$/, "model $1"], [/^Match serré · $/, "Close match · "],
+    [/^Pas de match aujourd'hui · prochain (.*) à (.*)\.$/, "No match today · next $1 at $2."],
+    [/^Enregistrer \((\d+)\)$/, "Save ($1)"], [/^(.*) · BO(\d)$/, "$1 · BO$2"],
     [/^Game (\d+)$/, "Game $1"], [/^(\d+) games?$/, "$1 games"], [/^Thème : (.*)$/, "Theme: $1"],
   ];
   var WEEK = { lundi: "Monday", mardi: "Tuesday", mercredi: "Wednesday", jeudi: "Thursday", vendredi: "Friday", samedi: "Saturday", dimanche: "Sunday" };
