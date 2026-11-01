@@ -1,13 +1,15 @@
-// Fonctions pures du front (public/app.js n'est pas un module) : on extrait leur source et on l'évalue.
+// Fonctions pures du front : on extrait leur source de public/app.js et public/js/*.js, puis on l'évalue.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 
-const src = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const pub = new URL("../public/", import.meta.url);
+const jsDir = new URL("js/", pub);
+const src = [new URL("app.js", pub), ...(fs.existsSync(jsDir) ? fs.readdirSync(jsDir).map((f) => new URL(f, jsDir)) : [])].map((u) => fs.readFileSync(u, "utf8")).join("\n");
 const grab = (name) => {
   const i = src.indexOf(`function ${name}(`);
-  assert.ok(i >= 0, `${name} introuvable dans app.js`);
+  assert.ok(i >= 0, `${name} introuvable dans le front`);
   let depth = 0, j = src.indexOf("{", i);
   for (; j < src.length; j++) { if (src[j] === "{") depth++; else if (src[j] === "}" && --depth === 0) break; }
   return src.slice(i, j + 1);
