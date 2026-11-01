@@ -27,6 +27,7 @@ img { display: block; }
 /* Le flou est porté par un pseudo-élément : sur .top, backdrop-filter piégerait la barre d'onglets et le menu (position: fixed). */
 .top::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--bg) 85%, transparent);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.top-blur { display: none; }
 .mark { display: flex; align-items: center; gap: 8px; text-decoration: none; }
 .mark svg { width: 20px; height: 20px; fill: var(--ink); }
 .mark span { font: 800 18px/1 var(--display); letter-spacing: -.01em; }
@@ -354,7 +355,7 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
 .st-bracket.single { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); overflow: visible; }
 .st-bracket.single .st-round { display: contents; }
 @media (max-width: 720px) {
-  .leagues.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); }
+  .leagues.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scroll-padding-inline: var(--gutter); }
   .leagues.scroll::-webkit-scrollbar { display: none; }
   .leagues.scroll .chip { flex: none; }
   .st-bracket.single { grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -503,7 +504,11 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
   /* en-tête : logo centré, burger à droite, sans bordure — le flou s'estompe vers le bas */
   .top { display: grid; grid-template-columns: 48px 1fr 48px; gap: 0; padding: calc(10px + env(safe-area-inset-top)) 14px 12px; border-bottom: 0; }
   /* le flou s'arrête net au bord de l'en-tête : un dégradé de flou laissait une bande à moitié floue sur le contenu */
-  .top::before { background: rgba(8, 9, 11, .55) !important; box-shadow: 0 1px 0 rgb(var(--ov) / .06); }
+  /* Le flou vit dans un élément à part (.top-blur), DERRIÈRE l'en-tête et hors de lui : porté par .top::before, Safari iOS
+     floutait aussi le texte de l'en-tête (halo autour du logo et du burger). Hauteur = 10 + 46 (burger) + 12 + encoche. */
+  .top::before { display: none; }
+  .top-blur { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 19; height: calc(68px + env(safe-area-inset-top)); pointer-events: none;
+    background: rgba(8, 9, 11, .55); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 1px 0 rgb(var(--ov) / .06); }
   .mark { grid-column: 2; justify-self: center; gap: 10px; padding: 8px 18px; }
   .mark svg { width: 24px; height: 24px; }
   .mark span { font-size: 23px; }
@@ -582,7 +587,8 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
   .toast { bottom: calc(var(--tabbar) + 6px); --glass: rgba(30, 32, 38, .6); color: var(--ink); border-radius: 999px; padding: 12px 20px; }
 
   /* ligues : une seule ligne qui défile, puces plus grosses */
-  .leagues { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; padding-top: 14px; padding-bottom: 2px; margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scroll-snap-type: x proximity; }
+  .leagues { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; padding-top: 14px; padding-bottom: 2px; margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--gutter); } /* sans ça, l'aimantation colle la 1re puce au bord de l'écran (la marge est dans le padding) */
   .leagues::-webkit-scrollbar { display: none; }
   .chip { flex: none; min-height: 40px; padding: 6px 15px 6px 8px; font-size: 14px; scroll-snap-align: start; }
   .chip.all { padding-left: 15px; }
@@ -1243,6 +1249,7 @@ html[data-theme-pref="auto"] #themeBtn .th-auto, html[data-theme-pref="light"] #
   html[data-theme="light"] .toast, html[data-theme="light"] .sheet, html[data-theme="light"] .pop { --glass: rgba(255, 255, 255, .72) !important;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(0,0,0,.08), 0 18px 40px -14px rgba(0,0,0,.25) !important; }
   html[data-theme="light"] .top::before { background: rgba(243, 243, 245, .7) !important; }
+  html[data-theme="light"] .top-blur { background: rgba(243, 243, 245, .7); }
 }
 
 /* recherche */
