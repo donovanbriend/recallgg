@@ -13,6 +13,8 @@ async function deadButtons(page, where) {
     for (const el of document.querySelectorAll("button, a[href], [data-plink], [data-goto], summary")) {
       const r = el.getBoundingClientRect();
       if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+      // Contenu d'un <details> fermé : Chrome le mesure quand même, mais il n'est pas affiché.
+      if (el.closest("details:not([open]) > :not(summary)") || (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) continue;
       const st = getComputedStyle(el);
       if (st.visibility === "hidden" || st.pointerEvents === "none" || +st.opacity === 0) continue;
       const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
@@ -43,6 +45,7 @@ async function visit(page, label, fn) {
     page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) fail(dev, `console : ${m.text()}`); });
     // Préférences posées avant tout script de la page (sinon la fenêtre de première visite s'ouvre).
     await page.evaluateOnNewDocument(() => { if (!localStorage.getItem("faille:myLeagues")) localStorage.setItem("faille:myLeagues", "[]"); localStorage.setItem("faille:lang", '"fr"'); });
+    await page.goto(BASE + "/", { waitUntil: "networkidle0" });
     for (const [view, hash] of [["upcoming", "a-venir"], ["results", "resultats"], ["standings", "classements"], ["teams", "equipes"]]) {
       await visit(page, `${dev} · onglet ${hash}`, async () => {
         await page.evaluate((v) => localStorage.setItem("faille:view", JSON.stringify(v)), view);
