@@ -215,6 +215,13 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
   .nt-row::before { left: calc(48px + 12px + 11px); }
   .nt-row .watch { grid-column: 3; grid-row: 2; padding: 4px 14px 6px; justify-content: flex-start; }
   .nt-row time, .nt-row .nt-node { grid-row: 1; }
+  /* l'étiquette de ligue passe sous les équipes (à côté de BO3 · …) : en colonne, elle poussait les équipes hors de l'écran */
+  .nt-main { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; padding: 8px 10px; }
+  .nt-m { grid-column: 1 / -1; gap: 10px; min-width: 0; }
+  .nt-m > span { min-width: 0; }
+  .nt-m b { overflow: hidden; text-overflow: ellipsis; }
+  .nt-tag { grid-row: 2; font-size: 10.5px; padding: 2px 6px; }
+  .nt-sub { grid-row: 2; min-width: 0; }
 }
 @media (max-width: 720px) {
   .af-poster { min-height: 400px; padding: 18px; }
@@ -495,7 +502,8 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
 
   /* en-tête : logo centré, burger à droite, sans bordure — le flou s'estompe vers le bas */
   .top { display: grid; grid-template-columns: 48px 1fr 48px; gap: 0; padding: calc(10px + env(safe-area-inset-top)) 14px 12px; border-bottom: 0; }
-  .top::before { background: rgba(8, 9, 11, .55) !important; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); bottom: -14px; }
+  /* le flou s'arrête net au bord de l'en-tête : un dégradé de flou laissait une bande à moitié floue sur le contenu */
+  .top::before { background: rgba(8, 9, 11, .55) !important; box-shadow: 0 1px 0 rgb(var(--ov) / .06); }
   .mark { grid-column: 2; justify-self: center; gap: 10px; padding: 8px 18px; }
   .mark svg { width: 24px; height: 24px; }
   .mark span { font-size: 23px; }
@@ -534,6 +542,27 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
   #favOnly, #spoil { order: -1; }
   #searchBtn { margin-top: 6px; position: relative; }
   #searchBtn::before { content: ""; position: absolute; top: -4px; left: 16px; right: 16px; height: 1px; background: rgb(var(--ov) / .1); }
+  /* menu compact : bascules en tuiles, recherche en barre, outils en grille d'icônes (sans descriptions) */
+  .tools { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 10px; }
+  .tools small { display: none; }
+  #favOnly, #spoil { grid-column: span 2; grid-template-columns: 1fr auto; grid-template-areas: "ic sw" "lb lb"; gap: 10px; min-height: 0; padding: 12px;
+    border-radius: 22px; background: rgb(var(--ov) / .06); font-size: 15px; }
+  #favOnly > svg, #spoil > svg { grid-area: ic; width: 34px; height: 34px; padding: 8px; }
+  #favOnly > span, #spoil > span { grid-area: lb; }
+  #favOnly .sw, #spoil .sw { grid-area: sw; width: 44px; height: 26px; }
+  #favOnly .sw::after, #spoil .sw::after { width: 20px; height: 20px; }
+  #favOnly:active .sw::after, #spoil:active .sw::after { width: 25px; }
+  #favOnly[aria-pressed="true"] .sw::after, #spoil[aria-pressed="true"] .sw::after { transform: translateX(18px); }
+  #favOnly[aria-pressed="true"]:active .sw::after, #spoil[aria-pressed="true"]:active .sw::after { transform: translateX(13px); }
+  #searchBtn { grid-column: 1 / -1; margin-top: 0; min-height: 46px; grid-template-columns: 30px 1fr auto; gap: 8px; padding: 6px 12px 6px 8px;
+    border-radius: 999px; background: rgb(var(--ov) / .08); font-weight: 500; color: var(--ink-2); }
+  #searchBtn::before { display: none; }
+  #searchBtn > svg { width: 30px; height: 30px; padding: 7px; background: none; box-shadow: none; }
+  .more-panel .toggle { grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 6px; min-height: 0; padding: 8px 0 6px;
+    border-radius: 18px; font-size: 12px; font-weight: 500; text-align: center; }
+  .more-panel .toggle > svg { width: 46px; height: 46px; padding: 13px; }
+  .more-panel .toggle > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .more-panel .toggle .go { display: none; }
   .scrim { display: block; position: fixed; inset: 0; z-index: 15; background: rgba(4, 5, 7, .35); }
   .scrim[hidden] { display: none; }
 
