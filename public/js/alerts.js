@@ -10,8 +10,10 @@ export const pushSupported = () => "serviceWorker" in navigator && "PushManager"
 
 export async function currentSub() {
   if (!pushSupported()) return null;
-  const reg = await navigator.serviceWorker.ready;
-  return reg.pushManager.getSubscription();
+  // getRegistration() répond tout de suite ; .ready attendrait sans fin si le service worker n'a pas pu s'installer
+  // (navigation privée, stockage bloqué…) et la fenêtre Alertes resterait vide.
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
 }
 
 export async function syncPush() {
@@ -65,7 +67,7 @@ export async function renderAlerts(msg = "") {
     try {
       if ((await Notification.requestPermission()) !== "granted") return renderAlerts("Notifications refusées : autorise-les dans les réglages du téléphone.");
       const { key } = await (await fetch("/api/push/key")).json();
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, ko) => setTimeout(() => ko(new Error("service worker indisponible")), 8000))]);
       await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
       await syncPush();
       renderAlerts("Alertes activées.");

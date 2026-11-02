@@ -4,6 +4,7 @@ import { niceTicks } from "./stats.js";
 import { esc, fmtDayShort, prefs } from "./core.js";
 import { pctOf, sgn } from "./pages.js";
 import { ROLE_FR } from "./standings.js";
+import { ROLE } from "./teams.js";
 import { champImg, fmtGold } from "./livescore.js";
 
 // ======================================================================
@@ -35,7 +36,7 @@ export function eloHtml(d) {
 export function teamPoolHtml(d) {
   if (!d.pool?.some((r) => r.champs.length)) return "";
   return `<figure class="chart"><figcaption><b>Champions par poste</b><span>90 derniers jours</span></figcaption>
-    <div class="tpool">${d.pool.map((r) => `<div><h4>${ROLE_FR[r.role]}</h4>${r.champs.map((c) => `<span data-tip="${esc(`${c.name} · ${c.games} games${prefs.spoil ? "" : ` · ${pctOf(c.wins, c.games)} % de victoires`}`)}">${champImg(c)}<small>${c.games}</small></span>`).join("")}</div>`).join("")}</div></figure>`;
+    <div class="tpool">${d.pool.map((r) => `<div><h4><span class="r-long">${ROLE_FR[r.role]}</span><span class="r-short">${ROLE[r.role]}</span></h4>${r.champs.map((c) => `<span data-tip="${esc(`${c.name} · ${c.games} games${prefs.spoil ? "" : ` · ${pctOf(c.wins, c.games)} % de victoires`}`)}">${champImg(c)}<small>${c.games}</small></span>`).join("")}</div>`).join("")}</div></figure>`;
 }
 
 export function teamBansHtml(d) {
