@@ -55,7 +55,7 @@ ui.data = { events: [], leagues: [] };
 
 ui.byId = new Map();
 
-export const leagueName = (slug) => [...ui.data.leagues, ...(ui.standingsData?.leagues || []), ...(ui.teamsData?.leagues || [])].find((l) => l.slug === slug)?.name || slug.toUpperCase();
+export const leagueName = (slug) => [...ui.data.leagues, ...(ui.leagueCatalog || []), ...(ui.standingsData?.leagues || []), ...(ui.teamsData?.leagues || [])].find((l) => l.slug === slug)?.name || slug.toUpperCase();
 
 export const isTbd = (t) => !t.code || t.code === "TBD";
 

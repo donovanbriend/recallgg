@@ -1,17 +1,25 @@
 // recall.gg — choix des ligues.
-import { $, $$, esc, imgUrl, prefs, save } from "./core.js";
+import { $, $$, esc, imgUrl, prefs, save, ui } from "./core.js";
 import { mine, render } from "./render.js";
 import { setMenu } from "./interactions.js";
 
 // ---------- « Choisis tes ligues » (première visite, puis depuis le menu) ----------
 export const LG_GROUPS = [["international", "Internationales"], ["major", "Ligues majeures"], ["regional", "Ligues régionales et académies"]];
 
+// Catalogue de toutes les ligues (une requête, mise en cache) : sert aussi à nommer les ligues hors calendrier
+// (« EMEA Masters » et non « EMEA_MASTERS » dans l'historique d'un champion ou d'une équipe).
+let catalogP = null;
+export function leagueCatalog() {
+  catalogP ||= fetch("/api/leagues").then((r) => r.json()).then((c) => { ui.leagueCatalog = c.leagues; return c; }).catch(() => { catalogP = null; return null; });
+  return catalogP;
+}
+
 export async function openLeagues() {
   const d = $("#leagueDialog");
   const box = $("#leagueBody");
   if (!d.open) d.showModal();
   box.innerHTML = `<p class="tm-loading">Chargement…</p>`;
-  const cat = await fetch("/api/leagues").then((r) => r.json()).catch(() => null);
+  const cat = await leagueCatalog();
   if (!cat) { box.innerHTML = `<p class="ts-empty">Liste indisponible.</p>`; return; }
   const chosen = new Set(prefs.myLeagues?.length ? prefs.myLeagues : cat.leagues.filter((l) => l.default).map((l) => l.slug));
   // Fermer sans enregistrer à la première visite = garder la sélection par défaut (sinon la fenêtre reviendrait à chaque visite).
@@ -32,3 +40,6 @@ export async function openLeagues() {
 }
 
 document.addEventListener("click", (e) => { if (e.target.closest?.("#leaguesBtn")) { setMenu(false); openLeagues(); } });
+
+// Une page (joueur, équipe, champion) affichée avant l'arrivée du catalogue est redessinée avec les vrais noms.
+leagueCatalog().then((c) => { if (c && ui.route) render(); });

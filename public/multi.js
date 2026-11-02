@@ -12,7 +12,7 @@ const src = (s, muted) => s.provider === "twitch"
   ? `https://player.twitch.tv/?channel=${encodeURIComponent(s.channel)}&parent=${location.hostname}&muted=${muted}&autoplay=true`
   : `https://www.youtube-nocookie.com/embed/${encodeURIComponent(s.channel)}?autoplay=1&mute=${muted ? 1 : 0}&playsinline=1`;
 function paint() {
-  if (!streams.length) { grid.innerHTML = `<p class="empty">Aucun stream à afficher.</p>`; return; }
+  if (!streams.length) { grid.innerHTML = `<p class="empty">Aucun stream à afficher.</p>`; audio.textContent = ""; return; }
   grid.style.setProperty("--cols", streams.length > 2 ? 2 : streams.length);
   grid.innerHTML = streams.map((s, i) => `<div class="cell"><span class="tag">${esc(s.label)}</span><iframe src="${esc(src(s, i !== active))}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${esc(s.label)}"></iframe></div>`).join("");
   audio.innerHTML = "Son : " + streams.map((s, i) => `<button type="button" data-i="${i}" aria-pressed="${i === active}">${esc(s.label)}</button>`).join(" ");
