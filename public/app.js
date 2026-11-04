@@ -16,15 +16,15 @@ import "./js/team-charts.js";
 import "./js/compare.js";
 import { renderChrome } from "./js/render.js";
 import "./js/vods.js";
-import { deepLink } from "./js/interactions.js";
+import "./js/interactions.js";
 import { load } from "./js/load.js";
-import { openLeagues } from "./js/leagues.js";
+import { applyDefaultLeagues } from "./js/leagues.js";
 import "./js/a11y.js";
 import "./js/search.js";
 
 renderChrome();
 
-load().then(() => { if (prefs.myLeagues == null && !deepLink) openLeagues(); });
+load().then(applyDefaultLeagues);
 
 setInterval(() => { if (ui.teamsData) loadTeams(); }, 30 * 60e3);
 

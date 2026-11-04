@@ -64,25 +64,23 @@ async function fresh(prefs = {}) {
     page.on("dialog", async (d) => { if (d.type() !== "confirm") console.log(`   ⚠ boîte native ${d.type()} : ${d.message()}`); await d.accept().catch(() => {}); });
     const nick = `Test${d === "mobile" ? "M" : "B"}${Date.now() % 100000}`;
 
-    await step("première visite : choix des ligues, la LCK disparaît du calendrier", async () => {
+    await step("première visite : pas de fenêtre, ligues par défaut enregistrées", async () => {
       await fresh({ lang: "fr" });
-      must(await page.$("#leagueDialog[open]"), "la fenêtre de choix ne s'ouvre pas");
+      must(!(await page.$("#leagueDialog[open]")), "la fenêtre de choix s'ouvre toute seule");
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("faille:myLeagues")));
+      must(Array.isArray(saved) && saved.length, "ligues par défaut non enregistrées");
+      await page.reload({ waitUntil: "networkidle0" });
+      must(!(await page.$("#leagueDialog[open]")), "la fenêtre s'ouvre après rechargement");
+    });
+
+    await step("choix des ligues depuis le menu : la LCK disparaît du calendrier", async () => {
+      await fresh({ lang: "fr", myLeagues: [] });
+      await tool("#leaguesBtn"); await page.waitForSelector('[data-lgpick="lck"]');
       const lck = '[data-lgpick="lck"]';
       if ((await attr(lck, "aria-pressed")) === "true") await page.click(lck);
       await page.click("#lgSave"); await wait(500);
       must(!(await page.$('[data-match="9002"]')), "T1–GEN (LCK) encore affiché");
       must(await page.$('[data-match="9001"]'), "KC–G2 (LEC) a disparu");
-      await page.reload({ waitUntil: "networkidle0" });
-      must(!(await page.$("#leagueDialog[open]")), "la fenêtre revient après rechargement");
-    });
-
-    await step("fermer la fenêtre sans enregistrer garde la sélection par défaut", async () => {
-      await fresh({ lang: "fr" });
-      await page.keyboard.press("Escape"); await wait(300);
-      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("faille:myLeagues")));
-      must(Array.isArray(saved) && saved.length, "rien d'enregistré");
-      await page.reload({ waitUntil: "networkidle0" });
-      must(!(await page.$("#leagueDialog[open]")), "la fenêtre revient");
     });
 
     await step("suivre KC puis « Mes équipes » : seuls ses matchs restent", async () => {
