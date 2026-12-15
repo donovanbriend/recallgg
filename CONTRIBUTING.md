@@ -3,7 +3,6 @@
 ## Le cycle d'une modification
 
 ```sh
-cd /root/faille-src
 git switch main && git pull                 # partir de main à jour
 git switch -c feat/alertes-par-joueur       # une branche par sujet
 # … modifications …
@@ -48,10 +47,10 @@ git switch main && git revert <sha>   # crée un commit qui annule, puis PR comm
 git switch --detach <sha-qui-marchait> && FORCE=1 scripts/deploy.sh && git switch main
 ```
 
-`data/` n'est pas versionné : en cas de corruption, restaurer depuis `/root/backups/recall` (`scripts/backup.sh`).
+`data/` n'est pas versionné : en cas de corruption, restaurer depuis les sauvegardes de `scripts/backup.sh` (`~/backups/recall` par défaut).
 
 ## Réglages GitHub
 
 - Settings → General → Pull Requests : autoriser seulement **Squash merging**, cocher *Automatically delete head branches*.
-- **Pas de protection de branche** : sur un dépôt privé, GitHub la réserve aux comptes Pro. Rien n'empêche donc techniquement
-  un push direct sur `main` ou la fusion d'une PR rouge : la règle tient par discipline (et `deploy.sh` exige `main` = `origin/main`).
+- **Protection de branche sur `main`** (Settings → Branches) : PR obligatoire et CI `tests` verte requise.
+  En plus, `deploy.sh` exige `main` = `origin/main`.
