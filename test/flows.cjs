@@ -2,7 +2,7 @@
 // thème, langue, recherche, alertes). Contre test/flows-server.js UNIQUEMENT : ils écrivent des données.
 // Lancé par scripts/flows.sh dans l'image zenika/alpine-chrome:with-puppeteer. Code de sortie 1 si échec.
 const puppeteer = require("puppeteer");
-const BASE = process.env.BASE || (require("fs").existsSync("/out") ? "http://192.168.1.50:3995" : "");
+const BASE = process.env.BASE || "";
 if (!BASE || /miraki|:3005/.test(BASE)) { console.error("refusé : les scénarios écrivent des données, jamais contre la prod"); process.exit(2); }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];

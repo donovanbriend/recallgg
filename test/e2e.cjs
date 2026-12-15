@@ -2,7 +2,7 @@
 // n'est recouvert par un autre élément (bug du calque ::after qui avalait les taps), sans erreur JS.
 // Lancé par scripts/e2e.sh dans l'image zenika/alpine-chrome:with-puppeteer. Code de sortie 1 si échec.
 const puppeteer = require("puppeteer");
-const BASE = process.env.BASE || "http://192.168.1.60:3005";
+const BASE = process.env.BASE || "http://localhost:3005";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];
 const fail = (where, msg) => { failures.push(`${where} : ${msg}`); console.log(`✗ ${where} : ${msg}`); };
