@@ -2,7 +2,7 @@
 import { $, esc, fmtDayShort, fmtHour, fmtWdShort, isTbd, leagueName, prefs, relDay, store, ui } from "./core.js";
 import { icon } from "./icons.js";
 import { mine } from "./render.js";
-import { SHARE_ICON, logo, oddsText, score } from "./fragments.js";
+import { SHARE_ICON, forecast, logo, score } from "./fragments.js";
 import { flash } from "./interactions.js";
 import { shareLink } from "./prematch.js";
 import { syncPush } from "./alerts.js";
@@ -40,7 +40,7 @@ export function pronoMatchHtml(ev) {
   const teamBtn = (t) => `<button type="button" class="pr-team" data-pick="${ev.id}" data-winner="${esc(t.code)}" aria-pressed="${mine?.winner === t.code}">${logo(t)}<b>${esc(t.code)}</b></button>`;
   const bonusBtn = (kind, val, label) => `<button type="button" class="pr-score" data-bonus="${ev.id}" data-bk="${kind}" data-bv="${esc(val)}" aria-pressed="${mine?.bonus?.[kind] === val}">${esc(label)}</button>`;
   return `<li class="pr-match">
-    <div class="pr-when">${esc(relDay(d) || fmtWdShort.format(d) + " " + fmtDayShort.format(d))} · ${fmtHour.format(d)} · ${esc(leagueName(ev.league))}${count ? ` · ${count} prono${count > 1 ? "s" : ""}` : ""}${ev.odds != null ? ` · <span class="pr-model">modèle : ${esc(oddsText(ev))}</span>` : ""}</div>
+    <div class="pr-when">${esc(relDay(d) || fmtWdShort.format(d) + " " + fmtDayShort.format(d))} · ${fmtHour.format(d)} · ${esc(leagueName(ev.league))}${count ? ` · ${count} prono${count > 1 ? "s" : ""}` : ""}${ev.odds != null ? ` · <span class="pr-model">${esc(forecast(ev))}</span>` : ""}</div>
     <div class="pr-teams">${teamBtn(ev.teams[0])}<span>contre</span>${teamBtn(ev.teams[1])}</div>
     ${mine && scores.length ? `<div class="pr-scores"><span>Score de ${esc(mine.winner)}</span>${scores.map((sc) => `<button type="button" class="pr-score" data-pick="${ev.id}" data-winner="${esc(mine.winner)}" data-score="${sc}" aria-pressed="${mine.score === sc}">${sc.replace("-", "–")}</button>`).join("")}</div>` : ""}
     ${mine ? `<div class="pr-scores pr-bonus"><span>Bonus game 1 · 1er sang</span>${bonusBtn("fb", ev.teams[0].code, ev.teams[0].code)}${bonusBtn("fb", ev.teams[1].code, ev.teams[1].code)}</div>

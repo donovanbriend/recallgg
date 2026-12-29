@@ -4,7 +4,7 @@ import { isFav } from "./fragments.js";
 import { renderPage } from "./pages.js";
 import { renderTeamsView } from "./teams.js";
 import { loadStandings, standingsHtml } from "./standings.js";
-import { renderNuit, weekendRange } from "./timeline.js";
+import { renderNuit, weekendRange, whenHtml } from "./timeline.js";
 
 // ---------- rendu global ----------
 export const mine = (slug) => !prefs.myLeagues?.length || prefs.myLeagues.includes(slug);
@@ -32,8 +32,11 @@ export function renderChrome() {
   $("#spoil").setAttribute("aria-pressed", prefs.spoil);
   const standings = prefs.view === "standings";
   $("#leagues").classList.toggle("scroll", standings);
-  $("#leagues").innerHTML = [standings ? "" : `<button class="chip all" aria-pressed="${!sel().length}" data-league="">Toutes</button>`,
+  $("#leagues").innerHTML = [standings ? "" : `<button class="chip all" aria-pressed="${!sel().length}" data-league="">Toutes les ligues</button>`,
     ...chipLeagues().map((l) => `<button class="chip" aria-pressed="${standings ? prefs.standLeague === l.slug : sel().includes(l.slug)}" data-league="${esc(l.slug)}"><i style="background-image:url('${imgUrl(l.image)}')"></i>${esc(l.name)}</button>`)].join("");
+  const when = $("#when");
+  when.hidden = prefs.view !== "upcoming";
+  when.innerHTML = when.hidden ? "" : whenHtml();
 }
 
 export function render() {

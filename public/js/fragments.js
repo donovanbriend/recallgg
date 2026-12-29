@@ -41,7 +41,7 @@ export function watchLinks(ev, { label = true } = {}) {
   for (const c of co) h += linkHtml(c, "btn co");
   const more = [...rest, ...(site ? [site] : [])];
   if (more.length) {
-    h += `<details class="more"><summary class="btn ghost">${rest.length ? `+${rest.length}` : "Plus"}</summary><div class="pop">`;
+    h += `<details class="more"><summary class="btn ghost"><span>${rest.length ? `+${rest.length} stream${rest.length > 1 ? "s" : ""}` : "Plus"}</span>${icon("down")}</summary><div class="pop">`;
     for (const s of more) h += `<a href="${esc(s.url)}" target="_blank" rel="noopener">${ICON[s.provider] || ""}<span>${esc(s.label)}</span><small>${esc(LANG[s.locale] || "")}</small></a>`;
     h += "</div></details>";
   }
@@ -101,19 +101,23 @@ export function split(events) {
 export function emptyHtml() {
   const filtered = prefs.leagues.length || prefs.favOnly;
   const up = prefs.view === "upcoming";
+  if (up && prefs.when === "weekend") return `<div class="empty"><strong>Aucun match ce week-end</strong><p>Les prochains matchs sont dans le calendrier complet.</p><button class="btn" data-when="all">Voir toutes les dates</button></div>`;
   return `<div class="empty"><strong>${up ? "Aucun match programmé" : "Aucun résultat récent"}</strong>
     <p>${filtered ? "Rien ne correspond aux filtres actifs. Élargis la sélection de ligues ou désactive « Mes équipes »." : up ? "Les ligues n'ont pas encore publié leurs prochaines dates." : "Les résultats des dix derniers jours apparaîtront ici."}</p>
     ${filtered ? '<button class="btn" data-reset>Afficher toutes les ligues</button>' : ""}</div>`;
 }
 
-// Probabilité du modèle (Elo) : « G2 58 % ».
-export const oddsText = (ev) => (ev.odds == null ? "" : ev.odds >= 50 ? `${codeOf(ev.teams[0])} ${ev.odds} %` : `${codeOf(ev.teams[1])} ${100 - ev.odds} %`);
-
 // Match serré : le modèle ne donne pas plus de 58 % au favori.
 export const isClose = (ev) => ev.state === "unstarted" && ev.odds != null && Math.abs(ev.odds - 50) <= 8;
 
-export const closeTag = (ev) => (isClose(ev) ? `<span class="close-tag" title="Le modèle hésite : à regarder">Serré</span>` : "");
+// Le pronostic du modèle en toutes lettres : « KC favori à 77 % », « Match serré : 50-50 ».
+export function forecast(ev) {
+  if (ev.odds == null) return "";
+  const p = Math.max(ev.odds, 100 - ev.odds);
+  if (p === 50) return "Match serré : 50-50";
+  return `${isClose(ev) ? "Match serré · " : ""}${codeOf(ev.teams[ev.odds > 50 ? 0 : 1])} favori à ${p} %`;
+}
 
 export const canPreview = (ev) => ev.state !== "completed" && !ev.teams.some(isTbd);
 
-export const previewBtn = (ev) => (canPreview(ev) ? `<button class="btn ghost pv-btn" data-preview="${ev.id}">Face-à-face</button>` : "");
+export const previewBtn = (ev) => (canPreview(ev) ? `<button class="btn pv-btn" data-preview="${ev.id}">Face-à-face</button>` : "");

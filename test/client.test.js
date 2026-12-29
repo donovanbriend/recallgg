@@ -54,8 +54,8 @@ const grabConst = (name) => {
   return m[0].replace(/^export const /, "var ");
 };
 const ui2 = vm.createContext({ Math, Date, Object, String, prefs: { favs: [], spoil: false, view: "upcoming" } });
-vm.runInContext(["esc", "isTbd", "isFav", "INTERNATIONAL", "BIG_STAGE", "hideScore", "lost", "bothTbd", "codeOf", "oddsText", "isClose", "dayKey", "startOfDay", "interest"].map(grabConst).join("\n") +
-  ["score", "relDay", "rgbToHsl", "hashHue", "groupByDay", "split", "stateClass"].map(grab).join("\n"), ui2);
+vm.runInContext(["esc", "isTbd", "isFav", "INTERNATIONAL", "BIG_STAGE", "hideScore", "lost", "bothTbd", "codeOf", "isClose", "dayKey", "startOfDay", "interest"].map(grabConst).join("\n") +
+  ["score", "forecast", "relDay", "rgbToHsl", "hashHue", "groupByDay", "split", "stateClass"].map(grab).join("\n"), ui2);
 const plain = (x) => JSON.parse(JSON.stringify(x)); // tableaux du bac à sable → tableaux ordinaires
 const ev = (o = {}) => ({ id: "1", start: new Date(Date.now() + 3600e3).toISOString(), state: "unstarted", league: "lec", block: "Semaine 3", bestOf: 3,
   teams: [{ code: "KC", wins: null, outcome: null }, { code: "G2", wins: null, outcome: null }], ...o });
@@ -79,9 +79,10 @@ test("score et mode Sans spoil", () => {
 });
 
 test("cote du modèle et match serré", () => {
-  assert.equal(ui2.oddsText(ev({ odds: 64 })), "KC 64 %");
-  assert.equal(ui2.oddsText(ev({ odds: 30 })), "G2 70 %");
-  assert.equal(ui2.oddsText(ev()), "");
+  assert.equal(ui2.forecast(ev({ odds: 77 })), "KC favori à 77 %");
+  assert.equal(ui2.forecast(ev({ odds: 45 })), "Match serré · G2 favori à 55 %");
+  assert.equal(ui2.forecast(ev({ odds: 50 })), "Match serré : 50-50");
+  assert.equal(ui2.forecast(ev()), "");
   assert.equal(ui2.isClose(ev({ odds: 58 })), true);
   assert.equal(ui2.isClose(ev({ odds: 59 })), false);
   assert.equal(ui2.isClose(ev({ odds: 42 })), true);
