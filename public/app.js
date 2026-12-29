@@ -1,5 +1,5 @@
 // recall.gg — front, point d'entrée : charge les modules de public/js/ (un par vue ou fonction) puis démarre.
-import { $$, countdown, prefs, ui } from "./js/core.js";
+import { $$, countdown, markWhiteLogo, prefs, ui } from "./js/core.js";
 import "./js/fragments.js";
 import "./js/timeline.js";
 import { pollLive } from "./js/livescore.js";
@@ -43,3 +43,6 @@ setInterval(() => {
   $$(".cd").forEach((c) => { const ms = Date.parse(c.dataset.start) - Date.now(); c.textContent = countdown(ms); if (ms <= 0 && ms > -30 * 60e3) due = true; });
   if (due && Date.now() - lastLoad > 10e3) { lastLoad = Date.now(); load(); }
 }, 1000);
+
+// Logos blancs repérés à leur chargement (l'événement load ne remonte pas : écoute en capture).
+document.addEventListener("load", (e) => { if (e.target.matches?.("img:is(.logo, .pg-logo, .sr-img)")) markWhiteLogo(e.target); }, true);
