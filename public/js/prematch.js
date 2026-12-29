@@ -3,7 +3,7 @@ import { $, esc, leagueName, prefs, ui } from "./core.js";
 import { cmpRow, goldFmt, mmss, playerHref, teamHref } from "./pages.js";
 import { ROLE_FR, dec } from "./standings.js";
 import { champImg } from "./livescore.js";
-import { logo, oddsText } from "./fragments.js";
+import { forecast, logo } from "./fragments.js";
 import { flash } from "./interactions.js";
 
 // Avant-match : les deux équipes comparées sur la compétition, puis les duels poste par poste.
@@ -33,7 +33,7 @@ export async function openPreview(id, retry = 0) {
     return `<li><h4>${ROLE_FR[role]}</h4>${side(p)}${side(q)}</li>`;
   };
   box.innerHTML = `<header class="pv-head">${logo(a)}<div data-plink="${teamHref(a.code.toLowerCase())}"><b>${esc(a.code)}</b><small>${scope(a)}</small></div><em>contre</em><div data-plink="${teamHref(b.code.toLowerCase())}"><b>${esc(b.code)}</b><small>${scope(b)}</small></div>${logo(b)}</header>
-    ${ev?.odds != null ? `<p class="af-odds pv-odds">Le modèle voit <b>${esc(oddsText(ev))}</b><i style="--p:${ev.odds}%"></i></p>` : ""}
+    ${ev?.odds != null ? `<p class="af-odds pv-odds"><b>${esc(forecast(ev))}</b><i style="--p:${ev.odds}%"></i></p>` : ""}
     ${d.h2h ? `<p class="pv-h2h">Face-à-face sur 12 mois : <b>${esc(a.code)} ${d.h2h.a}–${d.h2h.b} ${esc(b.code)}</b></p>` : `<p class="pv-h2h">Première rencontre depuis un an</p>`}
     <h3>${a.scope === "tournament" && b.scope === "tournament" ? `Sur ${esc(leagueName(d.league))}${d.tournament ? " " + esc(d.tournament) : ""}` : "Sur leurs dernières games"}</h3>
     <ul class="pv-rows">

@@ -1,6 +1,6 @@
 // recall.gg — À venir / Résultats : affiche, frise, récap, week-end, multi-stream.
-import { bothTbd, canPreview, closeTag, codeOf, emptyHtml, groupByDay, isClose, isFav, logo, lost, oddsText, previewBtn, score, split, star, stateClass, watchHtml } from "./fragments.js";
-import { cap, countdown, dayKey, esc, fmtDay, fmtDayShort, fmtHour, fmtWd, fmtWdShort, imgUrl, isTbd, leagueName, prefs, relDay, startOfDay } from "./core.js";
+import { bothTbd, canPreview, codeOf, emptyHtml, forecast, groupByDay, isClose, isFav, logo, lost, previewBtn, score, split, star, stateClass, watchHtml } from "./fragments.js";
+import { cap, countdown, dayKey, esc, fmtDay, fmtHour, fmtWd, fmtWdShort, imgUrl, isTbd, leagueName, prefs, relDay, startOfDay } from "./core.js";
 import { icon } from "./icons.js";
 import { liveHtml } from "./livescore.js";
 import { mine } from "./render.js";
@@ -15,13 +15,13 @@ export function poster(ev) {
   return `<article class="af-poster ${stateClass(ev)}" data-match="${ev.id}">
     <div class="af-bg" aria-hidden="true">${ev.teams.map((t, i) => (isTbd(t) ? "" : `<div class="af-wm ${i ? "b" : "a"}"><img src="${imgUrl(t.image, 512)}" alt=""></div>`)).join("")}</div>
     <header><span>${esc(leagueName(ev.league))}</span><span>${esc(ev.block || "")}</span></header>
-    <div class="af-title">
+    <div class="af-title" style="--n:${ev.teams.reduce((n, t) => n + codeOf(t).length, 0)}">
       <h3 class="${lost(ev, 0) ? "lost" : ""}">${esc(codeOf(ev.teams[0]))}${star(ev.teams[0])}</h3>
       <div class="af-vs">${s ? esc(s) : "contre"}</div>
       <h3 class="${lost(ev, 1) ? "lost" : ""}">${esc(codeOf(ev.teams[1]))}${star(ev.teams[1])}</h3>
     </div>
     ${contextHtml(ev)}
-    ${ev.odds != null && ev.state === "unstarted" ? `<p class="af-odds">${isClose(ev) ? "Match serré · " : ""}Le modèle voit <b>${esc(oddsText(ev))}</b><i style="--p:${ev.odds}%"></i></p>` : ""}
+    ${ev.odds != null && ev.state === "unstarted" ? `<p class="af-odds"><b>${esc(forecast(ev))}</b><i style="--p:${ev.odds}%"></i></p>` : ""}
     ${ev.state === "inProgress" ? `<div class="af-live" data-live="${ev.id}">${liveHtml(ev)}</div>` : ""}
     <footer>
       <div class="af-when">${ev.state === "inProgress" ? `<b><i class="dot"></i>En direct</b><span>${ev.currentGame ? "Game " + ev.currentGame : ""}</span>` : `<b>${esc(cap(fmtWd.format(d)))} ${d.getDate()}</b><span>${fmtHour.format(d)}${ev.bestOf ? " · BO" + ev.bestOf : ""}</span>${Date.parse(ev.start) - Date.now() < 86400e3 ? `<span class="cd af-cd" data-start="${ev.start}">${countdown(Date.parse(ev.start) - Date.now())}</span>` : ""}`}</div>
@@ -68,8 +68,12 @@ export function todayHtml(events) {
   const date = cap(`${fmtWd.format(new Date())} ${fmtDay.format(new Date())}`);
   if (!list.length) {
     const next = events.find((e) => e.state === "unstarted");
-    const when = next ? `${relDay(new Date(next.start)) || cap(fmtWd.format(new Date(next.start)))} à ${fmtHour.format(new Date(next.start))}` : null;
-    return `<section class="today"><header><b>Aujourd'hui</b><span>${esc(date)}</span></header><p class="td-none">Pas de match aujourd'hui${when ? ` · prochain ${esc(when.charAt(0).toLowerCase() + when.slice(1))}` : ""}.</p></section>`;
+    if (!next) return "";
+    const d = new Date(next.start);
+    // Au-delà de la semaine, « vendredi » seul désignerait le mauvais jour.
+    const far = startOfDay(d) - startOfDay(new Date()) > 6.5 * 86400e3;
+    const day = relDay(d)?.toLowerCase() || fmtWd.format(d) + (far ? " " + fmtDay.format(d) : "");
+    return `<p class="td-none">Pas de match aujourd'hui · prochain ${esc(day)} à ${fmtHour.format(d)}.</p>`;
   }
   const left = list.filter((e) => e.state !== "completed");
   const mine = left.filter(isFav);
@@ -99,7 +103,7 @@ export const interest = (ev) => (isFav(ev) ? 4 : 0) + (INTERNATIONAL.includes(ev
 
 export function whenHtml() {
   const b = (k, l) => `<button type="button" data-when="${k}" aria-pressed="${prefs.when === k}">${l}</button>`;
-  return `<div class="when-seg" role="group" aria-label="Période">${b("all", "Tout")}${b("weekend", "Ce week-end")}</div>`;
+  return b("all", "Toutes les dates") + b("weekend", "Ce week-end");
 }
 
 export function weekendHtml(events) {
@@ -124,14 +128,14 @@ export function multiBtn(evs) {
 
 export function renderNuit(events) {
   const { live, next, list, favNext } = split(events);
-  let h = prefs.view === "results" ? recapHtml(events) : prefs.when === "weekend" ? whenHtml() + weekendHtml(events) : todayHtml(events) + whenHtml();
+  let h = prefs.view === "results" ? recapHtml(events) : prefs.when === "weekend" ? weekendHtml(events) : todayHtml(events);
   const heroes = [...live, ...(next ? [next] : [])];
   if (heroes.length) {
     h += `<section class="nt-hero">`;
     if (live.length >= 2) h += multiBtn(live);
     for (const ev of heroes) {
       const kicker = ev.state === "inProgress" ? '<i class="dot"></i>En direct'
-        : `${favNext ? "Ton équipe joue" : "Prochain match"} — <span class="cd" data-start="${ev.start}">${countdown(Date.parse(ev.start) - Date.now())}</span>`;
+        : `${favNext ? "Ton équipe joue" : "Prochain match"} <span class="cd" data-start="${ev.start}">${countdown(Date.parse(ev.start) - Date.now())}</span>`;
       h += `<p class="nt-kicker">${kicker}</p>${poster(ev)}`;
     }
     h += `</section>`;
@@ -140,20 +144,20 @@ export function renderNuit(events) {
   h += `<section class="nt-line">`;
   for (const g of groupByDay(list)) {
     const rel = relDay(g.date);
-    h += `<h2 class="nt-day"><span>${esc((rel ? rel + " — " : "") + fmtWdShort.format(g.date) + " " + fmtDayShort.format(g.date))}</span></h2>`;
+    h += `<h2 class="nt-day">${rel ? `<span>${rel}</span> ` : ""}<span>${esc(cap(`${fmtWd.format(g.date)} ${fmtDay.format(g.date)}`))}</span></h2>`;
     for (const ev of g.events) {
       const s = score(ev);
+      const tips = [ev.state === "unstarted" && ev.odds != null && `<i>${esc(forecast(ev))}</i>`, canPreview(ev) && `<button class="linklike nt-pv" data-preview="${ev.id}">Face-à-face</button>`].filter(Boolean);
       h += `<article class="nt-row ${stateClass(ev)}" data-match="${ev.id}">
         <time>${fmtHour.format(new Date(ev.start))}</time>
         <i class="nt-node" aria-hidden="true"></i>
         <div class="nt-main">
-          <span class="nt-tag">${esc(leagueName(ev.league))}${closeTag(ev)}</span>
           <span class="nt-m">
             <span class="${lost(ev, 0) ? "lost" : ""}">${logo(ev.teams[0])}<b>${esc(codeOf(ev.teams[0]))}</b></span>
             <em>${s ? esc(s) : "vs"}</em>
             <span class="${lost(ev, 1) ? "lost" : ""}"><b>${esc(codeOf(ev.teams[1]))}</b>${logo(ev.teams[1])}</span>
           </span>
-          <span class="nt-sub">${esc([ev.bestOf ? "BO" + ev.bestOf : null, ev.block, ev.state === "unstarted" && ev.odds != null ? `modèle ${oddsText(ev)}` : null].filter(Boolean).join(" · "))}${canPreview(ev) ? ` <button class="linklike nt-pv" data-preview="${ev.id}">Face-à-face</button>` : ""}</span>
+          <span class="nt-sub"><span>${esc([leagueName(ev.league), ev.bestOf ? "BO" + ev.bestOf : null, ev.block].filter(Boolean).join(" · "))}</span>${tips.length ? `<span>${tips.join(" · ")}</span>` : ""}</span>
         </div>
         <div class="watch">${watchHtml(ev, { label: false })}</div>
       </article>`;
