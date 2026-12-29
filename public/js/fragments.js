@@ -1,5 +1,6 @@
 // recall.gg — fragments HTML partagés (logos, streams, cotes).
 import { dayKey, esc, imgUrl, isTbd, leagueName, prefs } from "./core.js";
+import { icon } from "./icons.js";
 
 // ---------- fragments partagés ----------
 export const ICON = {
@@ -18,7 +19,7 @@ export function linkHtml(s, cls = "btn") {
 }
 
 // Liens de diffusion : VF officielle en principal, co-streams, puis menu « +N ».
-export const SHARE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10V1.8M5 4.6 8 1.6l3 3M4.5 7H3.5v7h9V7h-1"/></svg>';
+export const SHARE_ICON = icon("share");
 
 export const shareBtn = (ev) => `<button class="btn ghost share" data-share="${ev.id}" aria-label="Partager ce match" title="Partager">${SHARE_ICON}</button>`;
 
@@ -26,7 +27,7 @@ export function watchHtml(ev, opts = {}) { return watchLinks(ev, opts) + shareBt
 
 export function watchLinks(ev, { label = true } = {}) {
   if (ev.state === "completed") {
-    return `${label ? '<span class="lbl">Terminé</span>' : ""}<button class="btn ghost" data-vods="${ev.id}">Revoir les games</button>`;
+    return `${label ? '<span class="lbl">Terminé</span>' : ""}<button class="btn" data-vods="${ev.id}">Revoir les games</button>`;
   }
   const list = ev.streams.list;
   const co = list.filter((s) => s.kind === "costream");

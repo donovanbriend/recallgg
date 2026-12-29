@@ -52,7 +52,7 @@
     "Champions par poste": "Champions by role", "Champions les plus joués": "Most played champions", "Carrière": "Career", "Parcours": "Career path", "Titres": "Titles",
     "Effectif": "Roster", "Derniers résultats": "Recent results", "Prochains matchs": "Upcoming matches", "Dernières games": "Recent games", "Par ligue": "By league",
     "Ses joueurs": "Its players", "Duels en lane": "Lane matchups", "Objets les plus construits": "Most built items", "Popularité": "Popularity",
-    "Victoires selon la durée": "Wins by game length", "‹ Retour": "‹ Back", "Changer": "Change", "changer": "change", "Introuvable": "Not found", "Introuvable.": "Not found.",
+    "Victoires selon la durée": "Wins by game length", "Retour": "Back", "Changer": "Change", "changer": "change", "Introuvable": "Not found", "Introuvable.": "Not found.",
     "Joueurs ": "Players", "Top": "Top", "Jungle": "Jungle", "Mid": "Mid", "ADC": "ADC", "Support": "Support",
     // pronos & alertes
     "À pronostiquer": "To predict", "Pronos des derniers matchs": "Recent predictions", "Inviter": "Invite", "inviter": "invite", "quitter": "leave", "Créer": "Create", "Rejoindre": "Join",

@@ -10,9 +10,7 @@ COPY public ./public
 
 RUN mkdir -p public/fonts \
     && cp -r node_modules/@fontsource-variable/archivo public/fonts/archivo \
-    && cp -r node_modules/@fontsource-variable/martian-mono public/fonts/martian-mono \
-    && cp -r node_modules/@fontsource/anton public/fonts/anton \
-    && cp -r node_modules/@fontsource-variable/inter public/fonts/inter
+    && cp -r node_modules/@fontsource/anton public/fonts/anton
 
 # Polices TTF pour les images de partage (resvg ne lit pas le woff2 des @fontsource).
 ADD https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf og-fonts/Anton.ttf

@@ -7,7 +7,7 @@ import { boot } from "./harness.js";
 
 const ROOT = path.resolve(new URL("..", import.meta.url).pathname);
 const PORT = Number(process.argv[2] || 3995);
-const fonts = { archivo: "@fontsource-variable/archivo", "martian-mono": "@fontsource-variable/martian-mono", anton: "@fontsource/anton", inter: "@fontsource-variable/inter" };
+const fonts = { archivo: "@fontsource-variable/archivo", anton: "@fontsource/anton" };
 
 const t = await boot({
   host: "0.0.0.0", port: PORT,

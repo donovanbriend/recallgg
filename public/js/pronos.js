@@ -1,5 +1,6 @@
 // recall.gg — pronostics entre amis.
 import { $, esc, fmtDayShort, fmtHour, fmtWdShort, isTbd, leagueName, prefs, relDay, store, ui } from "./core.js";
+import { icon } from "./icons.js";
 import { mine } from "./render.js";
 import { SHARE_ICON, logo, oddsText, score } from "./fragments.js";
 import { flash } from "./interactions.js";
@@ -105,7 +106,7 @@ export function renderPronos() {
       <div class="pr-others">${picks.map((p) => `<span class="${p.me ? "me" : ""}">${esc(p.name)} : ${esc(p.winner)}${p.score ? " " + p.score.replace("-", "–") : ""}${bonusTxt(p) ? ` <small>(${esc(bonusTxt(p))})</small>` : ""}${prefs.spoil ? "" : ` <b>${pts(p)}</b>`}</span>`).join("")}</div></li>`;
   };
   const badges = (r) => (r.badges || []).map((b) => `<i class="pr-badge" title="${esc(b.desc)}">${esc(b.label)}</i>`).join("");
-  const streak = (r) => (r.streak >= 3 ? `<i class="pr-badge hot" title="Série en cours">🔥 ${r.streak}</i>` : "");
+  const streak = (r) => (r.streak >= 3 ? `<i class="pr-badge hot" title="Série en cours">${icon("fire")}${r.streak}</i>` : "");
   const title = pronoData?.group ? `Classement · ${esc(pronoData.group.name)}` : "Classement";
   box.innerHTML = `<h2>Pronostics</h2>
     <button type="button" class="btn ghost pr-share" data-share-pronos>${SHARE_ICON}<span>Inviter</span></button>

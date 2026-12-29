@@ -141,3 +141,13 @@ test("isWhiteLogo : seuls les logos entièrement blancs sont noircis sur le thè
   assert.equal(ctx.isWhiteLogo(px(W, K)), false);
   assert.equal(ctx.isWhiteLogo(px(N, N)), false, "image vide");
 });
+
+test("design system : tailles de texte et capitales restent dans l'échelle (voir l'en-tête de app.css)", () => {
+  const css = fs.readFileSync(new URL("app.css", pub), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // Hors échelle assumés : le mot-symbole (18, 24) et les titres en Anton.
+  const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, sel, body]) => !/Anton/.test(body) && !/\.mark|\.af-title/.test(sel));
+  const sizes = new Set(rules.flatMap(([, , b]) => [...b.matchAll(/font(?:-size)?: [^;}]*?(?<![\d.])([\d.]+)px/g)].map((m) => +m[1])));
+  assert.deepEqual([...sizes].filter((n) => ![12, 14, 16, 20, 32].includes(n)), []);
+  assert.deepEqual(rules.filter(([, , b]) => /text-transform: uppercase/.test(b)).map(([, s]) => s.trim()), []);
+  assert.ok(!/var\(--(?:mono|display|radius|btn-radius)\)/.test(css), "ancien jeton encore utilisé");
+});

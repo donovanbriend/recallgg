@@ -19,6 +19,7 @@ Ces règles valent pour tout le monde : humains et agents.
 ## Invariants à ne pas casser
 
 - **Front modifié → incrémenter `SHELL` dans `public/sw.js`**, sinon les PWA installées gardent l'ancien shell.
+- **Design system** : règles et jetons en tête de `public/app.css` (une forme par fonction, échelles de tailles et d'espacements, rouge réservé au direct). Icônes : Phosphor, dans `public/js/icons.js` et `index.html`. Un test refuse une taille de texte hors échelle.
 - **CSP stricte** : pas de JS inline (`onclick=`, `onerror=`, `<script>` sans `src`). Écouteurs dans `public/js/`.
 - `lib/config.js` et `lib/http.js` n'importent **aucun** module local (ce sont les seules feuilles utilisées au chargement).
 - L'état d'interface partagé entre modules du front vit dans `ui` (`public/js/core.js`) ; `app.js` n'expose rien en global.

@@ -1,5 +1,6 @@
 // recall.gg — score en direct et drafts.
 import { $$, esc, imgUrl, prefs, ui } from "./core.js";
+import { icon } from "./icons.js";
 import { tip } from "./player-charts.js";
 
 // ======================================================================
@@ -28,7 +29,7 @@ export function liveHtml(ev) {
     <div class="lv-diff">${diff === 0 ? "Golds à égalité" : `${esc(diff > 0 ? a.code : b.code)} +${fmtGold(Math.abs(diff))} golds`}</div>
     <div class="lv-stats">${stat("tours", a.towers, b.towers)}${stat("drakes", a.dragons.length, b.dragons.length)}${stat("nashors", a.barons, b.barons)}${stat("inhibs", a.inhibitors, b.inhibitors)}</div>
     <div class="lv-champs"><span>${(a.champs || []).map((c) => champImg(c)).join("")}</span><span>${(b.champs || []).map((c) => champImg(c)).join("")}</span></div>
-    <button class="btn lv-center" data-center="${ev.id}">Centre du match ›</button>`;
+    <button class="btn lv-center" data-center="${ev.id}"><span>Centre du match</span>${icon("next")}</button>`;
 }
 
 export function paintLive() {

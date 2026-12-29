@@ -1,5 +1,6 @@
 // recall.gg — pages joueur / équipe (routage).
 import { $$, VIEW_HASH, colorize, esc, fmtDayShort, fmtHour, fmtWdShort, imgUrl, leagueName, prefs, relDay, save, ui } from "./core.js";
+import { icon } from "./icons.js";
 import { setMenu } from "./interactions.js";
 import { render } from "./render.js";
 import { ROLE_FR, dec } from "./standings.js";
@@ -80,7 +81,7 @@ export const mmss = (s) => (s ? `${Math.floor(s / 60)}:${String(s % 60).padStart
 
 export const itemImg = (it) => (it.image ? `<img class="it" src="${imgUrl(it.image)}" alt="${esc(it.name)}" title="${esc(it.name)}" loading="lazy">` : "");
 
-export const backBtn = `<button class="pg-back" data-back>‹ Retour</button>`;
+export const backBtn = `<button class="pg-back" data-back>${icon("back")}<span>Retour</span></button>`;
 
 // Une ligne de comparaison : la barre penche du côté de l'équipe (ou du joueur) qui fait mieux (lower = plus bas c'est mieux).
 export function cmpRow(label, x, y, fmt = (n) => (n == null ? "–" : dec(n)), lower = false) {
