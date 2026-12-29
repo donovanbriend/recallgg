@@ -1,6 +1,7 @@
 // recall.gg — À venir / Résultats : affiche, frise, récap, week-end, multi-stream.
 import { bothTbd, canPreview, closeTag, codeOf, emptyHtml, groupByDay, isClose, isFav, logo, lost, oddsText, previewBtn, score, split, star, stateClass, watchHtml } from "./fragments.js";
 import { cap, countdown, dayKey, esc, fmtDay, fmtDayShort, fmtHour, fmtWd, fmtWdShort, imgUrl, isTbd, leagueName, prefs, relDay, startOfDay } from "./core.js";
+import { icon } from "./icons.js";
 import { liveHtml } from "./livescore.js";
 import { mine } from "./render.js";
 import { INTERNATIONAL } from "./teams.js";
@@ -118,7 +119,7 @@ export function multiBtn(evs) {
     return m ? `${m.provider}:${m.channel}|${ev.teams[0].code}–${ev.teams[1].code}` : null;
   };
   const s = evs.slice(0, 4).map(pick).filter(Boolean);
-  return s.length >= 2 ? `<a class="btn multi-btn" href="/multi?s=${encodeURIComponent(s.join(","))}" target="_blank" rel="noopener">▦ Regarder les ${s.length} matchs côte à côte</a>` : "";
+  return s.length >= 2 ? `<a class="btn multi-btn" href="/multi?s=${encodeURIComponent(s.join(","))}" target="_blank" rel="noopener">${icon("grid")}<span>Regarder les ${s.length} matchs côte à côte</span></a>` : "";
 }
 
 export function renderNuit(events) {
@@ -152,7 +153,7 @@ export function renderNuit(events) {
             <em>${s ? esc(s) : "vs"}</em>
             <span class="${lost(ev, 1) ? "lost" : ""}"><b>${esc(codeOf(ev.teams[1]))}</b>${logo(ev.teams[1])}</span>
           </span>
-          <span class="nt-sub">${esc([ev.bestOf ? "BO" + ev.bestOf : null, ev.block, ev.state === "unstarted" && ev.odds != null ? `modèle ${oddsText(ev)}` : null].filter(Boolean).join(" · "))}${canPreview(ev) ? ` <button class="linklike nt-pv" data-preview="${ev.id}">Face-à-face ›</button>` : ""}</span>
+          <span class="nt-sub">${esc([ev.bestOf ? "BO" + ev.bestOf : null, ev.block, ev.state === "unstarted" && ev.odds != null ? `modèle ${oddsText(ev)}` : null].filter(Boolean).join(" · "))}${canPreview(ev) ? ` <button class="linklike nt-pv" data-preview="${ev.id}">Face-à-face</button>` : ""}</span>
         </div>
         <div class="watch">${watchHtml(ev, { label: false })}</div>
       </article>`;
