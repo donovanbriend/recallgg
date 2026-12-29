@@ -149,6 +149,34 @@ export function teamHue(team) {
   });
 }
 
+// Logo entièrement blanc (G2, GIANTX, SK…) : invisible sur le thème clair, où le CSS le noircit (.logo-blanc).
+// px = pixels RGBA ; on ne compte que ceux qui sont franchement opaques.
+export function isWhiteLogo(px) {
+  let seen = 0, white = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 120) continue;
+    seen++;
+    if (Math.min(px[i], px[i + 1], px[i + 2]) > 215) white++;
+  }
+  return seen > 0 && white / seen > .8;
+}
+
+const whiteCache = new Map(); // src → booléen
+export function markWhiteLogo(img) {
+  let white = whiteCache.get(img.src);
+  if (white === undefined) {
+    white = false;
+    try {
+      const c = document.createElement("canvas"); c.width = c.height = 24;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, 24, 24);
+      white = isWhiteLogo(ctx.getImageData(0, 0, 24, 24).data);
+    } catch {}
+    whiteCache.set(img.src, white);
+  }
+  img.classList.toggle("logo-blanc", white);
+}
+
 // Chaque style décline --ah/--as/--bh/--bs comme il veut (sombre, pastel, néon éteint…).
 export function colorize(root) {
   for (const el of $$("[data-match]", root)) {

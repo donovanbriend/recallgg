@@ -16,7 +16,7 @@ const grab = (name) => {
 };
 const ctx = vm.createContext({ simForce: new Map(), Math, Date, Object });
 vm.runInContext(`const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
-  ${grab("weekendRange")} ${grab("countdown")} ${grab("simulate")}`, ctx);
+  ${grab("weekendRange")} ${grab("countdown")} ${grab("simulate")} ${grab("isWhiteLogo")}`, ctx);
 
 test("weekendRange : du vendredi 0 h au dimanche 23:59", () => {
   for (const d of ["2026-11-02T12:00", "2026-11-06T09:00", "2026-11-07T20:00", "2026-11-08T22:00"]) {
@@ -130,4 +130,14 @@ test("couleurs : rgbToHsl exact, teinte de repli stable", () => {
   assert.equal(ui2.hashHue("KC"), ui2.hashHue("KC"));
   assert.ok(ui2.hashHue("KC") >= 0 && ui2.hashHue("KC") < 360);
   assert.notEqual(ui2.hashHue("KC"), ui2.hashHue("G2"));
+});
+
+test("isWhiteLogo : seuls les logos entièrement blancs sont noircis sur le thème clair", () => {
+  const px = (...cols) => cols.flat();
+  const W = [255, 255, 255, 255], Y = [255, 255, 0, 255], N = [255, 255, 255, 0], K = [20, 20, 20, 255];
+  assert.equal(ctx.isWhiteLogo(px(W, W, W, W, N, N)), true);
+  assert.equal(ctx.isWhiteLogo(px(W, W, Y, Y)), false);
+  assert.equal(ctx.isWhiteLogo(px(Y, Y, Y, N)), false);
+  assert.equal(ctx.isWhiteLogo(px(W, K)), false);
+  assert.equal(ctx.isWhiteLogo(px(N, N)), false, "image vide");
 });

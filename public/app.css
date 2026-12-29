@@ -146,6 +146,10 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
    ===================================================================== */
 .af-poster { position: relative; z-index: 2; color: #fff; border-radius: 6px; min-height: 340px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; padding: 18px;
   background: linear-gradient(160deg, hsl(var(--ah) calc(var(--as) * 1%) 36%) 0 49.8%, hsl(var(--bh) calc(var(--bs) * 1%) 30%) 50.2% 100%); isolation: isolate; }
+/* Le texte de l'affiche est blanc : la clarté des couleurs d'équipe est plafonnée pour qu'il reste lisible (jaune de VIT, cyan de KC…). */
+@supports (color: oklch(from red l c h)) {
+  .af-poster { --af-max: .54; background: linear-gradient(160deg, oklch(from hsl(var(--ah) calc(var(--as) * 1%) 36%) min(l, var(--af-max)) c h) 0 49.8%, oklch(from hsl(var(--bh) calc(var(--bs) * 1%) 30%) min(l, var(--af-max)) c h) 50.2% 100%); }
+}
 .af-poster::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: linear-gradient(180deg, transparent 40%, rgba(0,0,0,.45)); }
 /* filigranes : chaque logo dans le coin de sa couleur, découpé sur la même diagonale que le fond */
 /* Le découpage est porté par le fond, pas par l'affiche : sinon la liste « +24 » des streams resterait coincée dedans. */
@@ -364,11 +368,10 @@ body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px
 .af-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 12px; }
 .ctx-form { display: inline-flex; align-items: center; gap: 7px; }
 .ctx-form b, .ctx-h2h b { font-weight: 700; }
-.ctx-form em { font: normal 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; opacity: .7; }
+.ctx-form em { font: normal 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
 .fm { display: inline-flex; gap: 3px; }
 .fm i { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--ov) / .25); }
 .fm i.w { background: #fff; }
-.ctx-h2h { opacity: .9; }
 
 /* ---------- récap de la semaine ---------- */
 .recap { background: var(--surface); border-radius: 14px; padding: 18px; margin-bottom: 8px; }
@@ -837,8 +840,7 @@ body.paged .leagues { display: none; }
 [data-plink] { cursor: pointer; }
 
 /* probabilité du modèle */
-.af-odds { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; font-size: 13px; color: rgba(255,255,255,.75); }
-.af-odds b { color: #fff; }
+.af-odds { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; font-size: 13px; color: #fff; }
 .af-odds i { flex-basis: 100%; height: 4px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,.9) var(--p), rgba(255,255,255,.22) var(--p)); }
 .pv-odds { color: var(--ink-2); }
 .pv-odds b { color: var(--ink); }
@@ -985,6 +987,7 @@ body[data-style="nuit"] { --s-dom: #3987e5; --s-intl: #d95926; --s-up: #3987e5; 
 .radar .area { fill: var(--s-dom); fill-opacity: .22; stroke: var(--s-dom); stroke-width: 2; stroke-linejoin: round; }
 .radar .pt { fill: var(--s-dom); }
 .pg-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.pg-tiles + .chart, .pg-tiles + .pg-charts, .pg-tiles + .mt-note { margin-top: 14px; }
 .pg-charts .chart { margin: 0; }
 .pg-charts + .chart { margin-top: 14px; }
 .hbars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -1233,6 +1236,7 @@ html[data-theme="light"] [data-style="nuit"] {
 html[data-theme="light"] body[data-style="nuit"] { background: radial-gradient(1200px 500px at 50% -180px, rgba(120, 130, 255, .12), transparent 70%), var(--bg); background-attachment: fixed; }
 html[data-theme="light"] [data-style="nuit"] .top::before { background: rgba(243, 243, 245, .78); }
 html[data-theme="light"] .nt-row .nt-node { background: var(--bg); }
+html[data-theme="light"] .logo-blanc { filter: brightness(0); }
 html[data-theme="light"] .chip i { background-color: #2a2c33; }
 html[data-theme="light"] .lc-feed b.blue { color: #2a6fd6; } html[data-theme="light"] .lc-feed b.red { color: #d23c3c; }
 html[data-theme="light"] .close-tag, html[data-theme="light"] .pr-badge { color: #a87400; }
